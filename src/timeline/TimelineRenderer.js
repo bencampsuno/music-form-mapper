@@ -1,0 +1,767 @@
+/**
+ * TimelineRenderer - Renders the bubble timeline to canvas
+ */
+export class TimelineRenderer {
+  constructor(canvas, timeline) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.timeline = timeline;
+    this.currentTime = 0;
+    this.zoom = 1;
+    this.scrollOffset = 0;
+    this.initialized = false;
+
+    // Layout settings
+    this.padding = { top: 20, right: 20, bottom: 40, left: 20 };
+    this.levelHeight = 50;
+    this.levelGap = 8;
+    this.timepointRadius = 6;
+    this.markerRadius = 4;
+
+    // Visual settings
+    this.colors = {
+      background: '#1a1a2e',
+      timelineLine: '#4a5568',
+      timepoint: '#ffffff',
+      timepointSelected: '#f43f5e',
+      marker: '#f59e0b',
+      markerSelected: '#f43f5e',
+      text: '#a0aec0',
+      textLight: '#718096',
+      selection: 'rgba(99, 102, 241, 0.3)',
+      playhead: '#f43f5e'
+    };
+
+    // Interaction state
+    this.hoveredBubble = null;
+    this.hoveredTimepoint = null;
+    this.hoveredMarker = null;
+    this.draggingTimepoint = null;
+    this.draggingMarker = null;
+
+    // Bind resize handler
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.initialized) {
+        this.resize();
+      }
+    });
+    this.resizeObserver.observe(canvas.parentElement);
+
+    // Set up event listeners
+    this.setupEventListeners();
+  }
+
+  /**
+   * Setup mouse event listeners
+   */
+  setupEventListeners() {
+    this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
+    this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
+    this.canvas.addEventListener('mouseup', (e) => this.handleMouseUp(e));
+    this.canvas.addEventListener('mouseleave', () => this.handleMouseLeave());
+    this.canvas.addEventListener('dblclick', (e) => this.handleDoubleClick(e));
+  }
+
+  /**
+   * Get mouse position relative to canvas
+   */
+  getMousePos(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
+  }
+
+  /**
+   * Handle mouse move
+   */
+  handleMouseMove(e) {
+    const pos = this.getMousePos(e);
+
+    // Handle timepoint dragging
+    if (this.draggingTimepoint) {
+      const time = this.getTimeFromX(pos.x);
+      this.timeline.moveTimepoint(this.draggingTimepoint, time);
+      this.render();
+      return;
+    }
+
+    // Handle marker dragging
+    if (this.draggingMarker) {
+      const time = this.getTimeFromX(pos.x);
+      this.timeline.moveMarker(this.draggingMarker, time);
+      this.render();
+      return;
+    }
+
+    // Check for timepoint hover
+    const timepoint = this.getTimepointAtPosition(pos.x, pos.y);
+    if (timepoint) {
+      this.hoveredTimepoint = timepoint.id;
+      this.hoveredMarker = null;
+      this.hoveredBubble = null;
+      this.canvas.style.cursor = 'ew-resize';
+    } else {
+      this.hoveredTimepoint = null;
+
+      // Check for marker hover
+      const marker = this.getMarkerAtPosition(pos.x, pos.y);
+      if (marker) {
+        this.hoveredMarker = marker.id;
+        this.hoveredBubble = null;
+        this.canvas.style.cursor = 'grab';
+      } else {
+        this.hoveredMarker = null;
+
+        // Check for bubble hover
+        const bubble = this.getBubbleAtPosition(pos.x, pos.y);
+        if (bubble) {
+          this.hoveredBubble = bubble.id;
+          this.canvas.style.cursor = 'pointer';
+        } else {
+          this.hoveredBubble = null;
+          this.canvas.style.cursor = 'default';
+        }
+      }
+    }
+
+    this.render();
+  }
+
+  /**
+   * Handle mouse down
+   */
+  handleMouseDown(e) {
+    const pos = this.getMousePos(e);
+
+    // Check for timepoint click
+    const timepoint = this.getTimepointAtPosition(pos.x, pos.y);
+    if (timepoint) {
+      this.draggingTimepoint = timepoint.id;
+      this.timeline.selectTimepoint(timepoint.id);
+      return;
+    }
+
+    // Check for marker click
+    const marker = this.getMarkerAtPosition(pos.x, pos.y);
+    if (marker) {
+      this.draggingMarker = marker.id;
+      this.timeline.selectMarker(marker.id);
+      this.canvas.style.cursor = 'grabbing';
+      return;
+    }
+
+    // Check for bubble click
+    const bubble = this.getBubbleAtPosition(pos.x, pos.y);
+    if (bubble) {
+      const addToSelection = e.shiftKey;
+      this.timeline.selectBubble(bubble.id, addToSelection);
+      if (this.onBubbleSelect) {
+        this.onBubbleSelect(bubble);
+      }
+    } else {
+      this.timeline.clearSelection();
+    }
+
+    this.render();
+  }
+
+  /**
+   * Handle mouse up
+   */
+  handleMouseUp(e) {
+    if (this.draggingTimepoint) {
+      this.timeline.endTimepointDrag();
+    }
+    if (this.draggingMarker) {
+      this.timeline.endMarkerDrag();
+    }
+    this.draggingTimepoint = null;
+    this.draggingMarker = null;
+    // Reset cursor based on current hover state
+    if (this.hoveredMarker) {
+      this.canvas.style.cursor = 'grab';
+    }
+  }
+
+  /**
+   * Handle mouse leave
+   */
+  handleMouseLeave() {
+    this.hoveredBubble = null;
+    this.hoveredTimepoint = null;
+    this.hoveredMarker = null;
+    if (this.draggingTimepoint) {
+      this.timeline.endTimepointDrag();
+    }
+    if (this.draggingMarker) {
+      this.timeline.endMarkerDrag();
+    }
+    this.draggingTimepoint = null;
+    this.draggingMarker = null;
+    this.canvas.style.cursor = 'default';
+    this.render();
+  }
+
+  /**
+   * Handle double click (for editing labels)
+   */
+  handleDoubleClick(e) {
+    const pos = this.getMousePos(e);
+    const bubble = this.getBubbleAtPosition(pos.x, pos.y);
+
+    if (bubble && this.onBubbleDoubleClick) {
+      this.onBubbleDoubleClick(bubble);
+    }
+  }
+
+  /**
+   * Find timepoint at position
+   */
+  getTimepointAtPosition(x, y) {
+    const lineY = this.getTimelineLineY();
+    const hitRadius = this.timepointRadius + 4;
+
+    for (const tp of this.timeline.timepoints) {
+      const tpX = this.getXFromTime(tp.time);
+      const distance = Math.sqrt((x - tpX) ** 2 + (y - lineY) ** 2);
+
+      if (distance <= hitRadius) {
+        return tp;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Find marker at position
+   */
+  getMarkerAtPosition(x, y) {
+    const lineY = this.getTimelineLineY();
+    const hitRadius = this.markerRadius + 8;
+
+    for (const marker of this.timeline.markers) {
+      const markerX = this.getXFromTime(marker.time);
+      const markerY = lineY - 100;  // Marker dot position
+      const distance = Math.sqrt((x - markerX) ** 2 + (y - markerY) ** 2);
+
+      // Also check if clicking on the marker line
+      const onLine = Math.abs(x - markerX) < 6 && y >= markerY && y <= lineY;
+
+      if (distance <= hitRadius || onLine) {
+        return marker;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Find bubble at position
+   * Check from lowest level to highest (front to back in visual order)
+   */
+  getBubbleAtPosition(x, y) {
+    // Check from lowest level first (they're visually in front)
+    const sortedBubbles = [...this.timeline.bubbles].sort((a, b) => a.level - b.level);
+
+    for (const bubble of sortedBubbles) {
+      const bounds = this.getBubbleBounds(bubble);
+      if (bounds && x >= bounds.x && x <= bounds.x + bounds.width &&
+        y >= bounds.y && y <= bounds.baseY) {
+        return bubble;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Get the bounds of a bubble (nested arc style)
+   * All bubbles share the same baseline, higher levels are taller arcs
+   */
+  getBubbleBounds(bubble) {
+    const startTp = this.timeline.timepoints.find(tp => tp.id === bubble.startTimepointId);
+    const endTp = this.timeline.timepoints.find(tp => tp.id === bubble.endTimepointId);
+
+    if (!startTp || !endTp) return null;
+
+    const x = this.getXFromTime(startTp.time);
+    const endX = this.getXFromTime(endTp.time);
+    const width = endX - x;
+
+    const lineY = this.getTimelineLineY();
+    // All bubbles start from the same baseline
+    // Higher levels = taller arcs that enclose lower levels
+    const baseY = lineY - 10; // Small gap above timeline
+    const arcHeight = bubble.level * this.levelHeight;
+    const y = baseY - arcHeight;
+    const height = arcHeight;
+
+    return { x, y, width, height, baseY };
+  }
+
+  /**
+   * Resize the canvas
+   */
+  resize() {
+    const rect = this.canvas.parentElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const minWidth = Math.max(rect.width, this.getMinWidth());
+
+    // Calculate required height based on maximum level
+    // For nested arcs: highest level determines total arc height
+    const maxLevel = Math.max(this.timeline.getMaxLevel(), 2); // At least 2 levels of space
+    const requiredHeight = this.padding.bottom + this.padding.top +
+      (maxLevel * this.levelHeight) + 30; // No gaps needed - nested arcs share baseline
+    const height = Math.max(rect.height, requiredHeight);
+
+    this.canvas.width = minWidth * dpr;
+    this.canvas.height = height * dpr;
+    this.canvas.style.width = `${minWidth}px`;
+    this.canvas.style.height = `${height}px`;
+
+    // Reset transform and apply new scale
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx.scale(dpr, dpr);
+
+    this.initialized = true;
+    this.render();
+  }
+
+  /**
+   * Get minimum width based on zoom
+   */
+  getMinWidth() {
+    const rect = this.canvas.parentElement.getBoundingClientRect();
+    return rect.width * this.zoom;
+  }
+
+  /**
+   * Get the Y position of the timeline line
+   */
+  getTimelineLineY() {
+    const height = this.canvas.height / (window.devicePixelRatio || 1);
+    return height - this.padding.bottom;
+  }
+
+  /**
+   * Convert time to X position
+   */
+  getXFromTime(time) {
+    if (this.timeline.audioDuration === 0) return this.padding.left;
+
+    const width = this.canvas.width / (window.devicePixelRatio || 1);
+    const availableWidth = width - this.padding.left - this.padding.right;
+    const position = time / this.timeline.audioDuration;
+
+    return this.padding.left + (position * availableWidth) - this.scrollOffset;
+  }
+
+  /**
+   * Convert X position to time
+   */
+  getTimeFromX(x) {
+    const width = this.canvas.width / (window.devicePixelRatio || 1);
+    const availableWidth = width - this.padding.left - this.padding.right;
+    const position = (x + this.scrollOffset - this.padding.left) / availableWidth;
+
+    return Math.max(0, Math.min(this.timeline.audioDuration, position * this.timeline.audioDuration));
+  }
+
+  /**
+   * Set current playback time
+   */
+  setCurrentTime(time) {
+    this.currentTime = time;
+    this.render();
+  }
+
+  /**
+   * Set zoom level
+   */
+  setZoom(zoom) {
+    this.zoom = Math.max(1, Math.min(10, zoom));
+    this.resize();
+  }
+
+  /**
+   * Set scroll offset
+   */
+  setScrollOffset(offset) {
+    this.scrollOffset = offset;
+    this.render();
+  }
+
+  /**
+   * Render the timeline
+   */
+  render() {
+    const width = this.canvas.width / (window.devicePixelRatio || 1);
+    const height = this.canvas.height / (window.devicePixelRatio || 1);
+
+    // Clear canvas
+    this.ctx.fillStyle = this.colors.background;
+    this.ctx.fillRect(0, 0, width, height);
+
+    if (this.timeline.audioDuration === 0) {
+      this.renderEmpty();
+      return;
+    }
+
+    // Draw timeline line
+    this.renderTimelineLine();
+
+    // Draw bubbles
+    this.renderBubbles();
+
+    // Draw timepoints
+    this.renderTimepoints();
+
+    // Draw markers
+    this.renderMarkers();
+
+    // Draw playhead
+    this.renderPlayhead();
+
+    // Draw time labels
+    this.renderTimeLabels();
+  }
+
+  /**
+   * Render empty state
+   */
+  renderEmpty() {
+    const width = this.canvas.width / (window.devicePixelRatio || 1);
+    const height = this.canvas.height / (window.devicePixelRatio || 1);
+
+    this.ctx.fillStyle = this.colors.textLight;
+    this.ctx.font = '14px -apple-system, BlinkMacSystemFont, sans-serif';
+    this.ctx.textAlign = 'center';
+    this.ctx.fillText('Load an audio file to begin', width / 2, height / 2);
+  }
+
+  /**
+   * Render the main timeline line
+   */
+  renderTimelineLine() {
+    const width = this.canvas.width / (window.devicePixelRatio || 1);
+    const lineY = this.getTimelineLineY();
+
+    this.ctx.strokeStyle = this.colors.timelineLine;
+    this.ctx.lineWidth = 2;
+    this.ctx.beginPath();
+    this.ctx.moveTo(this.padding.left, lineY);
+    this.ctx.lineTo(width - this.padding.right, lineY);
+    this.ctx.stroke();
+  }
+
+  /**
+   * Render all bubbles
+   */
+  renderBubbles() {
+    // Sort by level DESCENDING - higher levels render FIRST (in back)
+    // so lower levels render on top (in front)
+    const sortedBubbles = [...this.timeline.bubbles].sort((a, b) => b.level - a.level);
+
+    for (const bubble of sortedBubbles) {
+      this.renderBubble(bubble);
+    }
+  }
+
+  /**
+   * Render a single bubble as a nested arc/dome
+   */
+  renderBubble(bubble) {
+    const bounds = this.getBubbleBounds(bubble);
+    if (!bounds || bounds.width < 1 || bounds.height < 1) return;
+
+    const isSelected = this.timeline.selectedBubbles.has(bubble.id);
+    const isHovered = this.hoveredBubble === bubble.id;
+
+    const { x, y, width, height, baseY } = bounds;
+
+    // Arc curve radius - proportional to height
+    const curveRadius = Math.min(width / 2, height * 0.8);
+
+    // Create gradient for depth effect
+    const gradient = this.ctx.createLinearGradient(x, y, x, baseY);
+    gradient.addColorStop(0, this.lightenColor(bubble.color, 20));
+    gradient.addColorStop(0.3, bubble.color);
+    gradient.addColorStop(1, this.darkenColor(bubble.color, 10));
+
+    this.ctx.fillStyle = gradient;
+    this.ctx.beginPath();
+
+    // Draw dome/arc shape
+    // Start at bottom-left, go up the left side, curve across top, down right side
+    this.ctx.moveTo(x, baseY);  // Bottom-left
+    this.ctx.lineTo(x, y + curveRadius);  // Up left side
+
+    // Top-left curve
+    this.ctx.quadraticCurveTo(x, y, x + curveRadius, y);
+
+    // Top edge
+    this.ctx.lineTo(x + width - curveRadius, y);
+
+    // Top-right curve
+    this.ctx.quadraticCurveTo(x + width, y, x + width, y + curveRadius);
+
+    // Down right side
+    this.ctx.lineTo(x + width, baseY);  // Bottom-right
+
+    this.ctx.closePath();
+    this.ctx.fill();
+
+    // Draw border
+    this.ctx.strokeStyle = this.darkenColor(bubble.color, 30);
+    this.ctx.lineWidth = 1;
+    this.ctx.stroke();
+
+    // Draw selection/hover border
+    if (isSelected) {
+      this.ctx.strokeStyle = '#ffffff';
+      this.ctx.lineWidth = 3;
+      this.ctx.stroke();
+
+      // Selection glow
+      this.ctx.shadowColor = 'rgba(255, 255, 255, 0.5)';
+      this.ctx.shadowBlur = 10;
+      this.ctx.stroke();
+      this.ctx.shadowBlur = 0;
+    } else if (isHovered) {
+      this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      this.ctx.lineWidth = 2;
+      this.ctx.stroke();
+    }
+
+    // Draw label - position near top of arc
+    if (bubble.label && width > 30 && height > 20) {
+      this.ctx.fillStyle = this.getContrastColor(bubble.color);
+      this.ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+
+      // Truncate label if too long
+      let label = bubble.label;
+      const maxWidth = width - 16;
+      while (this.ctx.measureText(label).width > maxWidth && label.length > 3) {
+        label = label.slice(0, -4) + '...';
+      }
+
+      // Position label near top of the arc
+      const labelY = y + Math.min(curveRadius, height * 0.4);
+      this.ctx.fillText(label, x + width / 2, labelY);
+    }
+  }
+
+  /**
+   * Render timepoints
+   */
+  renderTimepoints() {
+    const lineY = this.getTimelineLineY();
+
+    for (const tp of this.timeline.timepoints) {
+      const x = this.getXFromTime(tp.time);
+      const isSelected = this.timeline.selectedTimepoint === tp.id;
+      const isHovered = this.hoveredTimepoint === tp.id;
+
+      // Draw timepoint marker
+      this.ctx.beginPath();
+      this.ctx.arc(x, lineY, this.timepointRadius, 0, Math.PI * 2);
+
+      if (isSelected) {
+        this.ctx.fillStyle = this.colors.timepointSelected;
+        this.ctx.shadowColor = this.colors.timepointSelected;
+        this.ctx.shadowBlur = 8;
+      } else if (isHovered) {
+        this.ctx.fillStyle = this.colors.timepoint;
+        this.ctx.shadowColor = this.colors.timepoint;
+        this.ctx.shadowBlur = 4;
+      } else {
+        this.ctx.fillStyle = this.colors.timepoint;
+        this.ctx.shadowBlur = 0;
+      }
+
+      this.ctx.fill();
+      this.ctx.shadowBlur = 0;
+
+      // Draw label if exists
+      if (tp.label) {
+        this.ctx.fillStyle = this.colors.text;
+        this.ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(tp.label, x, lineY + 20);
+      }
+    }
+  }
+
+  /**
+   * Render markers
+   */
+  renderMarkers() {
+    const lineY = this.getTimelineLineY();
+
+    for (const marker of this.timeline.markers) {
+      const x = this.getXFromTime(marker.time);
+      const isSelected = this.timeline.selectedMarker === marker.id;
+
+      // Draw marker line
+      this.ctx.strokeStyle = isSelected ? this.colors.markerSelected : this.colors.marker;
+      this.ctx.lineWidth = 2;
+      this.ctx.setLineDash([4, 4]);
+      this.ctx.beginPath();
+      this.ctx.moveTo(x, lineY - 100);
+      this.ctx.lineTo(x, lineY);
+      this.ctx.stroke();
+      this.ctx.setLineDash([]);
+
+      // Draw marker dot
+      this.ctx.beginPath();
+      this.ctx.arc(x, lineY - 100, this.markerRadius, 0, Math.PI * 2);
+      this.ctx.fillStyle = isSelected ? this.colors.markerSelected : this.colors.marker;
+      this.ctx.fill();
+
+      // Draw label
+      if (marker.label) {
+        this.ctx.fillStyle = this.colors.marker;
+        this.ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(marker.label, x, lineY - 110);
+      }
+    }
+  }
+
+  /**
+   * Render playhead
+   */
+  renderPlayhead() {
+    const x = this.getXFromTime(this.currentTime);
+    const lineY = this.getTimelineLineY();
+    const maxLevel = this.timeline.getMaxLevel();
+    const topY = lineY - this.padding.top - (maxLevel * (this.levelHeight + this.levelGap)) - 10;
+
+    // Draw playhead line
+    this.ctx.strokeStyle = this.colors.playhead;
+    this.ctx.lineWidth = 2;
+    this.ctx.beginPath();
+    this.ctx.moveTo(x, topY);
+    this.ctx.lineTo(x, lineY);
+    this.ctx.stroke();
+
+    // Draw playhead triangle
+    this.ctx.fillStyle = this.colors.playhead;
+    this.ctx.beginPath();
+    this.ctx.moveTo(x - 6, topY);
+    this.ctx.lineTo(x + 6, topY);
+    this.ctx.lineTo(x, topY + 10);
+    this.ctx.closePath();
+    this.ctx.fill();
+  }
+
+  /**
+   * Render time labels
+   */
+  renderTimeLabels() {
+    const width = this.canvas.width / (window.devicePixelRatio || 1);
+    const lineY = this.getTimelineLineY();
+
+    this.ctx.fillStyle = this.colors.textLight;
+    this.ctx.font = '11px SF Mono, Menlo, monospace';
+    this.ctx.textAlign = 'center';
+
+    // Calculate optimal interval
+    const duration = this.timeline.audioDuration;
+    const intervals = [1, 5, 10, 15, 30, 60, 120, 300, 600];
+    const targetLabels = 10;
+    const pixelsPerSecond = (width - this.padding.left - this.padding.right) / duration;
+    const minPixelsBetweenLabels = 60;
+
+    let interval = intervals[0];
+    for (const i of intervals) {
+      if (i * pixelsPerSecond >= minPixelsBetweenLabels) {
+        interval = i;
+        break;
+      }
+    }
+
+    // Draw labels
+    for (let time = 0; time <= duration; time += interval) {
+      const x = this.getXFromTime(time);
+      const label = this.formatTime(time);
+
+      // Draw tick
+      this.ctx.strokeStyle = this.colors.timelineLine;
+      this.ctx.lineWidth = 1;
+      this.ctx.beginPath();
+      this.ctx.moveTo(x, lineY);
+      this.ctx.lineTo(x, lineY + 6);
+      this.ctx.stroke();
+
+      // Draw label
+      this.ctx.fillText(label, x, lineY + 20);
+    }
+  }
+
+  /**
+   * Format time as MM:SS or H:MM:SS
+   */
+  formatTime(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+
+    if (h > 0) {
+      return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+    }
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  }
+
+  /**
+   * Lighten a hex color
+   */
+  lightenColor(color, percent) {
+    const num = parseInt(color.replace('#', ''), 16);
+    const amt = Math.round(2.55 * percent);
+    const R = Math.min(255, (num >> 16) + amt);
+    const G = Math.min(255, (num >> 8 & 0x00FF) + amt);
+    const B = Math.min(255, (num & 0x0000FF) + amt);
+
+    return '#' + (0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1);
+  }
+
+  /**
+   * Darken a hex color
+   */
+  darkenColor(color, percent) {
+    const num = parseInt(color.replace('#', ''), 16);
+    const amt = Math.round(2.55 * percent);
+    const R = Math.max(0, (num >> 16) - amt);
+    const G = Math.max(0, (num >> 8 & 0x00FF) - amt);
+    const B = Math.max(0, (num & 0x0000FF) - amt);
+
+    return '#' + (0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1);
+  }
+
+  /**
+   * Get contrasting text color
+   */
+  getContrastColor(bgColor) {
+    const hex = bgColor.replace('#', '');
+    const r = parseInt(hex.substr(0, 2), 16);
+    const g = parseInt(hex.substr(2, 2), 16);
+    const b = parseInt(hex.substr(4, 2), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+    return luminance > 0.5 ? '#000000' : '#ffffff';
+  }
+
+  /**
+   * Destroy the renderer
+   */
+  destroy() {
+    this.resizeObserver.disconnect();
+  }
+}

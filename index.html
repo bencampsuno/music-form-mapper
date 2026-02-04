@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:">
+  <title>Audio Timeliner</title>
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-add" title="Add Timepoint (Enter)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+          </svg>
+          <span>Add</span>
+        </button>
+        <button class="toolbar-btn" id="btn-marker" title="Add Marker (M)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+          </svg>
+          <span>Mark</span>
+        </button>
+        <button class="toolbar-btn" id="btn-delete" title="Delete Selected (Delete)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+          </svg>
+          <span>Delete</span>
+        </button>
+      </div>
+      <div class="toolbar-divider"></div>
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-group" title="Group Selected (Cmd+G)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M3 5v14h18V5H3zm4 12H5v-2h2v2zm0-4H5v-2h2v2zm0-4H5V7h2v2zm10 8H9v-2h8v2zm0-4H9v-2h8v2zm0-4H9V7h8v2zm4 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V7h2v2z"/>
+          </svg>
+          <span>Group</span>
+        </button>
+        <button class="toolbar-btn" id="btn-color" title="Change Color">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>
+          </svg>
+          <span>Color</span>
+        </button>
+        <button class="toolbar-btn" id="btn-props" title="Edit Properties">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+          </svg>
+          <span>Properties</span>
+        </button>
+      </div>
+      <div class="toolbar-spacer"></div>
+      <div class="toolbar-group">
+        <button class="toolbar-btn" id="btn-zoom-out" title="Zoom Out (-)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM7 9h5v1H7z"/>
+          </svg>
+        </button>
+        <span class="zoom-label" id="zoom-label">100%</span>
+        <button class="toolbar-btn" id="btn-zoom-in" title="Zoom In (+)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zm.5-7H9v2H7v1h2v2h1v-2h2V9h-2z"/>
+          </svg>
+        </button>
+        <button class="toolbar-btn" id="btn-fit" title="Fit to Window (Cmd+0)">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" d="M3 5v4h2V7h2V5H3zm2 10H3v4h4v-2H5v-2zm14 2h-2v2h4v-4h-2v2zm0-12V3h-4v2h2v2h2V5z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main content area -->
+    <div class="main-content">
+      <!-- Timeline area -->
+      <div class="timeline-container" id="timeline-container">
+        <!-- Drop zone overlay -->
+        <div class="drop-zone" id="drop-zone">
+          <div class="drop-zone-content">
+            <svg viewBox="0 0 24 24" width="64" height="64">
+              <path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+            </svg>
+            <p>Drop an audio file here</p>
+            <p class="drop-zone-hint">or click to browse</p>
+            <p class="drop-zone-formats">Supports MP3, WAV, AAC, AIFF, M4A, OGG, FLAC</p>
+          </div>
+        </div>
+
+        <!-- Timeline canvas (hidden until audio loaded) -->
+        <div class="timeline-wrapper" id="timeline-wrapper" style="display: none;">
+          <div class="timeline-header">
+            <span class="timeline-title" id="timeline-title">Untitled Timeline</span>
+          </div>
+          <div class="timeline-scroll-container" id="timeline-scroll-container">
+            <canvas id="timeline-canvas"></canvas>
+          </div>
+          <div class="waveform-container">
+            <canvas id="waveform-canvas"></canvas>
+            <div class="playhead" id="playhead"></div>
+          </div>
+          <div class="time-ruler" id="time-ruler"></div>
+        </div>
+      </div>
+
+      <!-- Playback controls -->
+      <div class="playback-controls" id="playback-controls" style="display: none;">
+        <div class="controls-left">
+          <button class="control-btn" id="btn-prev" title="Previous Section">
+            <svg viewBox="0 0 24 24" width="24" height="24">
+              <path fill="currentColor" d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+            </svg>
+          </button>
+          <button class="control-btn control-btn-primary" id="btn-play" title="Play/Pause (Space)">
+            <svg viewBox="0 0 24 24" width="32" height="32" id="play-icon">
+              <path fill="currentColor" d="M8 5v14l11-7z"/>
+            </svg>
+            <svg viewBox="0 0 24 24" width="32" height="32" id="pause-icon" style="display: none;">
+              <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+            </svg>
+          </button>
+          <button class="control-btn" id="btn-next" title="Next Section">
+            <svg viewBox="0 0 24 24" width="24" height="24">
+              <path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="controls-center">
+          <span class="time-display" id="time-current">0:00</span>
+          <div class="progress-bar" id="progress-bar">
+            <div class="progress-fill" id="progress-fill"></div>
+            <div class="progress-handle" id="progress-handle"></div>
+          </div>
+          <span class="time-display" id="time-total">0:00</span>
+        </div>
+        <div class="controls-right">
+          <button class="control-btn" id="btn-volume" title="Volume">
+            <svg viewBox="0 0 24 24" width="24" height="24" id="volume-icon">
+              <path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+            </svg>
+          </button>
+          <input type="range" class="volume-slider" id="volume-slider" min="0" max="100" value="100">
+        </div>
+      </div>
+
+      <!-- Annotation pane -->
+      <div class="annotation-pane" id="annotation-pane" style="display: none;">
+        <div class="annotation-header">
+          <span class="annotation-label">Annotation</span>
+          <button class="annotation-toggle" id="annotation-toggle" title="Collapse">
+            <svg viewBox="0 0 24 24" width="16" height="16">
+              <path fill="currentColor" d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="annotation-content" id="annotation-content">
+          <div class="annotation-bubble-label" id="annotation-bubble-label">No section selected</div>
+          <textarea class="annotation-text" id="annotation-text" placeholder="Click a bubble to add an annotation..."></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Color picker modal -->
+  <div class="modal" id="color-modal" style="display: none;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span>Choose Color</span>
+        <button class="modal-close" id="color-modal-close">&times;</button>
+      </div>
+      <div class="color-palette" id="color-palette">
+        <!-- Colors will be inserted by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Properties modal -->
+  <div class="modal" id="props-modal" style="display: none;">
+    <div class="modal-content modal-content-large">
+      <div class="modal-header">
+        <span>Timeline Properties</span>
+        <button class="modal-close" id="props-modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="props-title">Title</label>
+          <input type="text" id="props-title" placeholder="Untitled Timeline">
+        </div>
+        <div class="form-group">
+          <label for="props-description">Description</label>
+          <textarea id="props-description" rows="3" placeholder="Enter a description..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Bubble Shape</label>
+          <div class="radio-group">
+            <label class="radio-label">
+              <input type="radio" name="bubble-shape" value="rounded" checked> Rounded
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="bubble-shape" value="square"> Square
+            </label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Color Scheme</label>
+          <select id="props-color-scheme">
+            <option value="default">Default</option>
+            <option value="warm">Warm</option>
+            <option value="cool">Cool</option>
+            <option value="monochrome">Monochrome</option>
+            <option value="colorblind">Color-blind friendly</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="props-cancel">Cancel</button>
+        <button class="btn btn-primary" id="props-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Label edit modal -->
+  <div class="modal" id="label-modal" style="display: none;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span>Edit Label</span>
+        <button class="modal-close" id="label-modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="label-input">Label</label>
+          <input type="text" id="label-input" placeholder="Enter label...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="label-cancel">Cancel</button>
+        <button class="btn btn-primary" id="label-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/renderer.js" type="module"></script>
+</body>
+</html>
