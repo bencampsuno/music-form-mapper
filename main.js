@@ -190,7 +190,9 @@ ipcMain.handle('dialog:openTimeline', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openFile'],
     filters: [
-      { name: 'Timeline Files', extensions: ['atl', 'json'] }
+      { name: 'All Timeline Files', extensions: ['atl', 'tim', 'json'] },
+      { name: 'Audio Timeliner (.tim)', extensions: ['tim'] },
+      { name: 'Timeline (.atl)', extensions: ['atl'] }
     ]
   });
   return result;
@@ -200,7 +202,8 @@ ipcMain.handle('dialog:saveTimeline', async (event, defaultName) => {
   const result = await dialog.showSaveDialog(mainWindow, {
     defaultPath: defaultName || 'untitled.atl',
     filters: [
-      { name: 'Timeline Files', extensions: ['atl'] }
+      { name: 'Timeline (.atl)', extensions: ['atl'] },
+      { name: 'Audio Timeliner (.tim)', extensions: ['tim'] }
     ]
   });
   return result;
@@ -231,6 +234,19 @@ ipcMain.handle('fs:writeFile', async (event, filePath, data) => {
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('fs:resolvePath', async (event, basePath, relativePath) => {
+  return path.resolve(path.dirname(basePath), relativePath);
+});
+
+ipcMain.handle('fs:fileExists', async (event, filePath) => {
+  try {
+    await fs.promises.access(filePath);
+    return true;
+  } catch {
+    return false;
   }
 });
 

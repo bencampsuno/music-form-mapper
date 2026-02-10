@@ -50,7 +50,14 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  padding-top: 38px; /* Space for macOS traffic lights */
+}
+
+/* Drag region - sits above toolbar where macOS traffic lights are */
+.drag-region {
+  height: 38px;
+  -webkit-app-region: drag;
+  background: var(--bg-secondary);
+  flex-shrink: 0;
 }
 
 /* Toolbar */
@@ -81,6 +88,7 @@ body {
 
 .toolbar-spacer {
   flex: 1;
+  -webkit-app-region: drag;
 }
 
 .toolbar-btn {
@@ -681,4 +689,187 @@ body {
 
 .modal-content {
   animation: slideUp 0.2s ease;
+}
+
+/* Range with value display */
+.range-with-value {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.range-with-value input[type="range"] {
+  flex: 1;
+  height: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--bg-tertiary);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.range-with-value input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  background: var(--accent-primary);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.range-with-value span {
+  min-width: 40px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Checkbox group */
+.checkbox-group {
+  display: flex;
+  gap: 20px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.checkbox-label input {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+}
+
+/* Level visibility list */
+.level-visibility-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--bg-surface);
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+}
+
+.level-visibility-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-radius: 4px;
+}
+
+.level-visibility-item label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  margin-bottom: 0;
+}
+
+.level-visibility-item .level-color {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.level-visibility-item .timecode-toggle {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.level-visibility-item .timecode-toggle:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.level-visibility-item .timecode-toggle.hidden {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+/* Layers list */
+.layers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg-surface);
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+}
+
+.layer-item.active {
+  border-color: var(--accent-primary);
+  background: rgba(79, 70, 229, 0.1);
+}
+
+.layer-item input[type="radio"] {
+  cursor: pointer;
+}
+
+.layer-item input[type="text"] {
+  flex: 1;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.layer-item input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.layer-item .btn-delete-layer {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+
+.layer-item .btn-delete-layer:hover {
+  background: var(--danger);
+  color: white;
+}
+
+.modal-description {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+
+/* Empty state for level visibility */
+.level-visibility-empty {
+  text-align: center;
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: 13px;
 }

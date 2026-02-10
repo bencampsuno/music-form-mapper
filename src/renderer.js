@@ -99,8 +99,22 @@ class App {
       propsTitle: document.getElementById('props-title'),
       propsDescription: document.getElementById('props-description'),
       propsColorScheme: document.getElementById('props-color-scheme'),
+      propsFontFamily: document.getElementById('props-font-family'),
+      propsFontSize: document.getElementById('props-font-size'),
+      propsFontSizeValue: document.getElementById('props-font-size-value'),
+      propsFontBold: document.getElementById('props-font-bold'),
+      propsFontItalic: document.getElementById('props-font-italic'),
+      levelVisibilityList: document.getElementById('level-visibility-list'),
       propsCancel: document.getElementById('props-cancel'),
       propsSave: document.getElementById('props-save'),
+
+      // Layers modal
+      layersModal: document.getElementById('layers-modal'),
+      layersModalClose: document.getElementById('layers-modal-close'),
+      layersList: document.getElementById('layers-list'),
+      btnAddLayer: document.getElementById('btn-add-layer'),
+      layersDone: document.getElementById('layers-done'),
+      btnLayers: document.getElementById('btn-layers'),
 
       labelModal: document.getElementById('label-modal'),
       labelModalClose: document.getElementById('label-modal-close'),
@@ -175,6 +189,28 @@ class App {
     // Timeline renderer bubble double click
     this.timelineRenderer.onBubbleDoubleClick = (bubble) => {
       this.showLabelModal(bubble);
+    };
+
+    // Timeline renderer zoom change (from scroll wheel)
+    this.timelineRenderer.onZoomChange = (zoom) => {
+      this.zoom = zoom;
+      this.elements.zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+      this.waveformRenderer.setZoom(zoom);
+    };
+
+    // Timeline renderer seek (click on timeline area or drag playhead)
+    this.timelineRenderer.onSeek = (time) => {
+      this.audioEngine.seek(time);
+    };
+
+    // Timeline renderer bubble click (seek to bubble start when not playing)
+    this.timelineRenderer.onBubbleClick = (bubble) => {
+      if (!this.audioEngine.isPlaying) {
+        const startTp = this.timeline.timepoints.find(tp => tp.id === bubble.startTimepointId);
+        if (startTp) {
+          this.audioEngine.seek(startTp.time);
+        }
+      }
     };
   }
 
@@ -258,6 +294,20 @@ class App {
       if (e.target === this.elements.propsModal) this.hidePropertiesModal();
     });
 
+    // Font size slider
+    this.elements.propsFontSize.addEventListener('input', (e) => {
+      this.elements.propsFontSizeValue.textContent = `${e.target.value}px`;
+    });
+
+    // Layers modal
+    this.elements.btnLayers.addEventListener('click', () => this.showLayersModal());
+    this.elements.layersModalClose.addEventListener('click', () => this.hideLayersModal());
+    this.elements.layersDone.addEventListener('click', () => this.hideLayersModal());
+    this.elements.btnAddLayer.addEventListener('click', () => this.addNewLayer());
+    this.elements.layersModal.addEventListener('click', (e) => {
+      if (e.target === this.elements.layersModal) this.hideLayersModal();
+    });
+
     // Label modal
     this.elements.labelModalClose.addEventListener('click', () => this.hideLabelModal());
     this.elements.labelCancel.addEventListener('click', () => this.hideLabelModal());
@@ -317,8 +367,13 @@ class App {
    * Handle keyboard shortcuts
    */
   handleKeydown(e) {
-    // Ignore if typing in input
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+    // Ignore if typing in an input/textarea or if any modal is open
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      return;
+    }
+    const anyModalOpen = document.querySelector('.modal[style*="display: flex"], .modal[style*="display:flex"]');
+    if (anyModalOpen) {
       return;
     }
 
@@ -419,7 +474,98 @@ class App {
           }
         }
         break;
+
+      // Color shortcuts (1-6 for quick color assignment)
+      case '1':
+      case '2':
+      case '3':
+      case '4':
+      case '5':
+      case '6':
+        if (!e.metaKey && !e.ctrlKey) {
+          const colorIndex = parseInt(e.key) - 1;
+          const color = this.timeline.settings.levelColors[colorIndex];
+          if (color && this.timeline.selectedBubbles.size > 0) {
+            this.timeline.setSelectedBubblesColor(color);
+          }
+        }
+        break;
+
+      // Navigate between bubbles at same level
+      case 'Tab':
+        e.preventDefault();
+        if (e.shiftKey) {
+          this.timeline.selectNextBubble(-1); // Previous
+        } else {
+          this.timeline.selectNextBubble(1); // Next
+        }
+        this.timelineRenderer.render();
+        break;
+
+      // Toggle level visibility
+      case 'h':
+        if (e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          this.toggleSelectedLevelVisibility();
+        }
+        break;
+
+      // Hide all levels except selected
+      case 'H':
+        if (e.shiftKey && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          this.showOnlySelectedLevel();
+        }
+        break;
+
+      // Show all levels
+      case 'a':
+        if (e.shiftKey && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          this.showAllLevels();
+        }
+        break;
     }
+  }
+
+  /**
+   * Toggle visibility of the level containing selected bubble
+   */
+  toggleSelectedLevelVisibility() {
+    if (this.timeline.selectedBubbles.size !== 1) return;
+    const bubbleId = Array.from(this.timeline.selectedBubbles)[0];
+    const bubble = this.timeline.getBubble(bubbleId);
+    if (bubble) {
+      this.timeline.toggleLevelVisibility(bubble.level);
+    }
+  }
+
+  /**
+   * Show only the level of the selected bubble
+   */
+  showOnlySelectedLevel() {
+    if (this.timeline.selectedBubbles.size !== 1) return;
+    const bubbleId = Array.from(this.timeline.selectedBubbles)[0];
+    const bubble = this.timeline.getBubble(bubbleId);
+    if (bubble) {
+      const allLevels = this.timeline.getAllLevels();
+      for (const level of allLevels) {
+        if (level !== bubble.level) {
+          this.timeline.settings.hiddenLevels.add(level);
+        } else {
+          this.timeline.settings.hiddenLevels.delete(level);
+        }
+      }
+      this.timeline.notifyChange();
+    }
+  }
+
+  /**
+   * Show all levels
+   */
+  showAllLevels() {
+    this.timeline.settings.hiddenLevels.clear();
+    this.timeline.notifyChange();
   }
 
   /**
@@ -447,7 +593,9 @@ class App {
     try {
       const result = await this.fileManager.openAudioFile();
       if (result) {
-        await this.loadAudio(result.buffer, result.path);
+        // Preserve existing timeline data if we already have bubbles/timepoints loaded
+        const hasTimelineData = this.timeline.bubbles.length > 0 || this.timeline.timepoints.length > 0;
+        await this.loadAudio(result.buffer, result.path, hasTimelineData);
       }
     } catch (error) {
       console.error('Error opening audio file:', error);
@@ -461,7 +609,9 @@ class App {
   async loadAudioFromFile(file) {
     try {
       const buffer = await file.arrayBuffer();
-      await this.loadAudio(buffer, file.name);
+      // In Electron, dropped files have a .path property with the full filesystem path
+      const filePath = file.path || file.name;
+      await this.loadAudio(buffer, filePath);
     } catch (error) {
       console.error('Error loading audio file:', error);
       alert(`Error loading audio file: ${error.message}`);
@@ -471,7 +621,7 @@ class App {
   /**
    * Load audio from buffer
    */
-  async loadAudio(arrayBuffer, filePath) {
+  async loadAudio(arrayBuffer, filePath, preserveTimeline = false) {
     try {
       console.log('Loading audio, buffer size:', arrayBuffer.byteLength);
 
@@ -481,8 +631,10 @@ class App {
 
       const duration = this.audioEngine.getDuration();
 
-      // Update timeline
-      this.timeline.clear();
+      // Update timeline - only clear if not preserving existing data
+      if (!preserveTimeline) {
+        this.timeline.clear();
+      }
       this.timeline.setAudioInfo(filePath, duration);
 
       // Show timeline UI first so containers have dimensions
@@ -528,31 +680,62 @@ class App {
         // Load timeline data
         this.timeline.fromJSON(result.data);
 
-        // Load associated audio file if exists
+        // Always show the timeline UI once we have valid timeline data
+        this.elements.dropZone.style.display = 'none';
+        this.elements.timelineWrapper.style.display = 'flex';
+        this.elements.playbackControls.style.display = 'flex';
+        this.elements.annotationPane.style.display = 'flex';
+        this.elements.timeTotal.textContent = this.formatTime(this.timeline.audioDuration);
+
+        // Try to load associated audio file using multiple path strategies
+        let audioLoaded = false;
         if (result.data.audioFile) {
-          try {
-            const audioResult = await window.electronAPI.readAudioFile(result.data.audioFile);
-            if (audioResult.success) {
-              const waveformData = await this.audioEngine.loadAudio(audioResult.data);
-              this.waveformRenderer.setAudioData(waveformData, this.timeline.audioDuration);
+          const pathsToTry = [result.data.audioFile];
 
-              // Show timeline UI
-              this.elements.dropZone.style.display = 'none';
-              this.elements.timelineWrapper.style.display = 'flex';
-              this.elements.playbackControls.style.display = 'flex';
-              this.elements.annotationPane.style.display = 'flex';
-
-              this.elements.timeTotal.textContent = this.formatTime(this.timeline.audioDuration);
+          // If the stored path isn't absolute, also try resolving it relative to the timeline file
+          const isAbsolute = result.data.audioFile.startsWith('/') || /^[A-Z]:\\/.test(result.data.audioFile);
+          if (!isAbsolute && result.path) {
+            try {
+              const resolved = await window.electronAPI.resolvePath(result.path, result.data.audioFile);
+              pathsToTry.push(resolved);
+            } catch (e) {
+              // ignore
             }
-          } catch (audioError) {
-            console.warn('Could not load associated audio file:', audioError);
-            alert('Timeline loaded, but the associated audio file could not be found. Please open the audio file manually.');
           }
+
+          for (const tryPath of pathsToTry) {
+            try {
+              const exists = await window.electronAPI.fileExists(tryPath);
+              if (!exists) continue;
+              const audioResult = await window.electronAPI.readAudioFile(tryPath);
+              if (audioResult.success) {
+                const waveformData = await this.audioEngine.loadAudio(audioResult.data);
+                this.waveformRenderer.setAudioData(waveformData, this.timeline.audioDuration);
+                // Update the audio path to the one that worked
+                this.timeline.audioFile = tryPath;
+                this.fileManager.setAudioFilePath(tryPath);
+                audioLoaded = true;
+                break;
+              }
+            } catch (audioError) {
+              console.warn('Could not load audio from:', tryPath, audioError);
+            }
+          }
+        }
+
+        if (!audioLoaded) {
+          // Show placeholder waveform so the timeline is still usable
+          this.waveformRenderer.setPlaceholderData(this.timeline.audioDuration);
+          alert('Timeline loaded, but the associated audio file could not be found. Use File > Open Audio to load it manually.');
         }
 
         this.isModified = false;
         this.updateTitle();
+
+        // Wait for layout then render
+        await new Promise(resolve => requestAnimationFrame(resolve));
         this.timelineRenderer.resize();
+        this.waveformRenderer.resize();
       }
     } catch (error) {
       console.error('Error opening timeline file:', error);
@@ -669,21 +852,36 @@ class App {
   }
 
   /**
-   * Add timepoint or divide selected bubble (context-sensitive)
-   * If a single bubble is selected, divide it. Otherwise add global timepoint.
+   * Add timepoint or divide bubble at playhead.
+   * During playback, always splits the lowest-level bubble at the current time
+   * so you can rapid-fire Enter without needing to select anything.
    */
   addTimepointOrDivide() {
     if (!this.audioEngine.isLoaded()) return;
 
     const time = this.audioEngine.getCurrentTime();
 
+    // If a single bubble is selected and the playhead is inside it, split that specific bubble
     if (this.timeline.selectedBubbles.size === 1) {
-      // Context-sensitive: divide the selected bubble
       const bubbleId = Array.from(this.timeline.selectedBubbles)[0];
-      this.timeline.divideBubble(bubbleId, time);
-    } else {
-      // No selection or multiple: add timepoint globally
-      this.timeline.addTimepoint(time);
+      const newBubble = this.timeline.divideBubble(bubbleId, time);
+      if (newBubble) {
+        this.timeline.selectBubble(newBubble.id, false);
+        return;
+      }
+    }
+
+    // Otherwise (no selection, or selected bubble doesn't contain playhead):
+    // Always split the lowest-level bubble at the current time
+    const newTimepoint = this.timeline.addTimepointAtLowestLevel(time);
+    if (newTimepoint) {
+      // Find and select the right-half bubble at the lowest level
+      const rightBubble = this.timeline.bubbles
+        .filter(b => b.startTimepointId === newTimepoint.id)
+        .sort((a, b) => a.level - b.level)[0];
+      if (rightBubble) {
+        this.timeline.selectBubble(rightBubble.id, false);
+      }
     }
   }
 
@@ -883,12 +1081,71 @@ class App {
     this.elements.propsDescription.value = this.timeline.description;
     this.elements.propsColorScheme.value = this.timeline.settings.colorScheme;
 
+    // Font settings
+    this.elements.propsFontFamily.value = this.timeline.settings.fontFamily || 'system';
+    this.elements.propsFontSize.value = this.timeline.settings.fontSize || 13;
+    this.elements.propsFontSizeValue.textContent = `${this.timeline.settings.fontSize || 13}px`;
+    this.elements.propsFontBold.checked = this.timeline.settings.fontBold || false;
+    this.elements.propsFontItalic.checked = this.timeline.settings.fontItalic || false;
+
     const shapeRadios = document.querySelectorAll('input[name="bubble-shape"]');
     shapeRadios.forEach(radio => {
       radio.checked = radio.value === this.timeline.settings.bubbleShape;
     });
 
+    // Populate level visibility list
+    this.populateLevelVisibilityList();
+
     this.elements.propsModal.style.display = 'flex';
+  }
+
+  /**
+   * Populate level visibility list
+   */
+  populateLevelVisibilityList() {
+    const levels = this.timeline.getAllLevels();
+    const container = this.elements.levelVisibilityList;
+    container.innerHTML = '';
+
+    if (levels.length === 0) {
+      container.innerHTML = '<div class="level-visibility-empty">No levels yet. Add timepoints to create bubbles.</div>';
+      return;
+    }
+
+    for (const level of levels) {
+      const color = this.timeline.getColorForLevel(level);
+      const isVisible = this.timeline.isLevelVisible(level);
+      const showTimecodes = this.timeline.showTimecodesForLevel(level);
+
+      const item = document.createElement('div');
+      item.className = 'level-visibility-item';
+      item.innerHTML = `
+        <label>
+          <input type="checkbox" data-level="${level}" ${isVisible ? 'checked' : ''}>
+          <span class="level-color" style="background: ${color}"></span>
+          Level ${level}
+        </label>
+        <button class="timecode-toggle ${showTimecodes ? '' : 'hidden'}" data-level="${level}">
+          Timecodes
+        </button>
+      `;
+
+      // Visibility checkbox
+      const checkbox = item.querySelector('input[type="checkbox"]');
+      checkbox.addEventListener('change', (e) => {
+        this.timeline.toggleLevelVisibility(parseInt(e.target.dataset.level));
+      });
+
+      // Timecode toggle
+      const timecodeBtn = item.querySelector('.timecode-toggle');
+      timecodeBtn.addEventListener('click', (e) => {
+        const lvl = parseInt(e.target.dataset.level);
+        this.timeline.toggleTimecodeForLevel(lvl);
+        e.target.classList.toggle('hidden');
+      });
+
+      container.appendChild(item);
+    }
   }
 
   /**
@@ -911,8 +1168,109 @@ class App {
       this.timeline.setBubbleShape(selectedShape.value);
     }
 
+    // Save font settings
+    this.timeline.setFontSettings({
+      fontFamily: this.elements.propsFontFamily.value,
+      fontSize: parseInt(this.elements.propsFontSize.value),
+      fontBold: this.elements.propsFontBold.checked,
+      fontItalic: this.elements.propsFontItalic.checked
+    });
+
     this.updateTitle();
     this.hidePropertiesModal();
+  }
+
+  /**
+   * Show layers modal
+   */
+  showLayersModal() {
+    this.populateLayersList();
+    this.elements.layersModal.style.display = 'flex';
+  }
+
+  /**
+   * Hide layers modal
+   */
+  hideLayersModal() {
+    this.elements.layersModal.style.display = 'none';
+  }
+
+  /**
+   * Populate layers list
+   */
+  populateLayersList() {
+    const container = this.elements.layersList;
+    container.innerHTML = '';
+
+    for (const layer of this.timeline.analysisLayers) {
+      const isActive = layer.id === this.timeline.currentLayerId;
+      const item = document.createElement('div');
+      item.className = `layer-item ${isActive ? 'active' : ''}`;
+      item.innerHTML = `
+        <input type="radio" name="layer" value="${layer.id}" ${isActive ? 'checked' : ''}>
+        <input type="text" value="${layer.name}" data-layer-id="${layer.id}">
+        ${this.timeline.analysisLayers.length > 1 ? `
+          <button class="btn-delete-layer" data-layer-id="${layer.id}" title="Delete layer">
+            <svg viewBox="0 0 24 24" width="16" height="16">
+              <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+            </svg>
+          </button>
+        ` : ''}
+      `;
+
+      // Radio button to switch layer
+      const radio = item.querySelector('input[type="radio"]');
+      radio.addEventListener('change', (e) => {
+        this.timeline.switchToLayer(e.target.value);
+        this.populateLayersList();
+      });
+
+      // Name input
+      const nameInput = item.querySelector('input[type="text"]');
+      nameInput.addEventListener('change', (e) => {
+        const layerToUpdate = this.timeline.analysisLayers.find(l => l.id === e.target.dataset.layerId);
+        if (layerToUpdate) {
+          layerToUpdate.name = e.target.value;
+        }
+      });
+
+      // Delete button
+      const deleteBtn = item.querySelector('.btn-delete-layer');
+      if (deleteBtn) {
+        deleteBtn.addEventListener('click', (e) => {
+          const layerId = e.currentTarget.dataset.layerId;
+          this.deleteLayer(layerId);
+        });
+      }
+
+      container.appendChild(item);
+    }
+  }
+
+  /**
+   * Add new layer
+   */
+  addNewLayer() {
+    const layer = this.timeline.addAnalysisLayer();
+    this.timeline.switchToLayer(layer.id);
+    this.populateLayersList();
+  }
+
+  /**
+   * Delete a layer
+   */
+  deleteLayer(layerId) {
+    const index = this.timeline.analysisLayers.findIndex(l => l.id === layerId);
+    if (index === -1 || this.timeline.analysisLayers.length <= 1) return;
+
+    this.timeline.analysisLayers.splice(index, 1);
+
+    // If we deleted the current layer, switch to another
+    if (this.timeline.currentLayerId === layerId) {
+      this.timeline.switchToLayer(this.timeline.analysisLayers[0].id);
+    }
+
+    this.populateLayersList();
   }
 
   /**

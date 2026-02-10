@@ -14,12 +14,25 @@ export class Timeline {
     this.settings = {
       bubbleShape: 'rounded',
       colorScheme: 'default',
-      levelColors: ['#4A90D9', '#7CB342', '#FFA726', '#AB47BC', '#26A69A', '#EF5350']
+      levelColors: ['#4A90D9', '#7CB342', '#FFA726', '#AB47BC', '#26A69A', '#EF5350'],
+      // Font settings
+      fontSize: 13,
+      fontFamily: 'system',
+      fontBold: false,
+      fontItalic: false,
+      // Visibility settings
+      hiddenLevels: new Set(),
+      showTimecodes: true,
+      timecodeHiddenLevels: new Set()
     };
     this.selectedBubbles = new Set();
     this.selectedTimepoint = null;
     this.selectedMarker = null;
     this.onChange = null;
+
+    // Multiple analysis layers support
+    this.analysisLayers = [{ id: 'default', name: 'Analysis 1', visible: true }];
+    this.currentLayerId = 'default';
 
     // Undo/Redo stacks
     this.undoStack = [];
@@ -194,6 +207,62 @@ export class Timeline {
 
       this.bubbles.push(newBubble);
     }
+
+    this.timepoints.push(newTimepoint);
+    this.sortTimepoints();
+    this.notifyChange();
+
+    return newTimepoint;
+  }
+
+  /**
+   * Add a timepoint that always splits the lowest-level bubble at the given time.
+   * Designed for rapid-fire splitting during playback.
+   * Uses a tight minimum distance (0.5s) so quick successive presses work.
+   */
+  addTimepointAtLowestLevel(time) {
+    // Don't add if too close to existing timepoint (0.5 second minimum)
+    const minDistance = 0.5;
+    for (const tp of this.timepoints) {
+      if (Math.abs(tp.time - time) < minDistance) {
+        return null;
+      }
+    }
+
+    // Find ALL bubbles containing this time, then pick the lowest level
+    const containingBubbles = this.bubbles.filter(b => {
+      const startTp = this.timepoints.find(tp => tp.id === b.startTimepointId);
+      const endTp = this.timepoints.find(tp => tp.id === b.endTimepointId);
+      return startTp && endTp && time > startTp.time && time < endTp.time;
+    });
+
+    if (containingBubbles.length === 0) return null;
+
+    // Sort by level ascending — lowest level first
+    containingBubbles.sort((a, b) => a.level - b.level);
+    const targetBubble = containingBubbles[0];
+
+    this.saveState();
+
+    const newTimepoint = {
+      id: this.generateId(),
+      time,
+      label: ''
+    };
+
+    // Split the lowest-level bubble
+    const newBubble = {
+      id: this.generateId(),
+      startTimepointId: newTimepoint.id,
+      endTimepointId: targetBubble.endTimepointId,
+      level: targetBubble.level,
+      label: '',
+      color: this.getColorForLevel(targetBubble.level),
+      annotation: ''
+    };
+
+    targetBubble.endTimepointId = newTimepoint.id;
+    this.bubbles.push(newBubble);
 
     this.timepoints.push(newTimepoint);
     this.sortTimepoints();
@@ -441,8 +510,8 @@ export class Timeline {
       return null; // Time not within bubble
     }
 
-    // Don't divide if too close to existing boundaries
-    const minDistance = this.audioDuration * 0.01; // 1% of duration
+    // Don't divide if too close to existing boundaries (0.5 second minimum)
+    const minDistance = 0.5;
     if (Math.abs(time - startTp.time) < minDistance || Math.abs(time - endTp.time) < minDistance) {
       return null;
     }
@@ -596,7 +665,7 @@ export class Timeline {
    * Group selected bubbles
    */
   groupSelectedBubbles() {
-    if (this.selectedBubbles.size < 2) return false;
+    if (this.selectedBubbles.size < 1) return false;
 
     this.saveState();
     const selectedArray = Array.from(this.selectedBubbles);
@@ -703,15 +772,21 @@ export class Timeline {
    */
   toJSON() {
     return {
-      version: '1.0',
+      version: '1.1',
       title: this.title,
       description: this.description,
       audioFile: this.audioFile,
       audioDuration: this.audioDuration,
-      settings: { ...this.settings },
+      settings: {
+        ...this.settings,
+        hiddenLevels: Array.from(this.settings.hiddenLevels),
+        timecodeHiddenLevels: Array.from(this.settings.timecodeHiddenLevels)
+      },
       timepoints: this.timepoints.map(tp => ({ ...tp })),
       bubbles: this.bubbles.map(b => ({ ...b })),
-      markers: this.markers.map(m => ({ ...m }))
+      markers: this.markers.map(m => ({ ...m })),
+      analysisLayers: this.analysisLayers,
+      currentLayerId: this.currentLayerId
     };
   }
 
@@ -719,7 +794,7 @@ export class Timeline {
    * Load from JSON
    */
   fromJSON(data) {
-    if (data.version !== '1.0') {
+    if (data.version !== '1.0' && data.version !== '1.1') {
       console.warn('Unknown timeline version:', data.version);
     }
 
@@ -727,10 +802,25 @@ export class Timeline {
     this.description = data.description || '';
     this.audioFile = data.audioFile;
     this.audioDuration = data.audioDuration || 0;
-    this.settings = { ...this.settings, ...data.settings };
+
+    // Merge settings, converting arrays back to Sets
+    const loadedSettings = data.settings || {};
+    this.settings = {
+      ...this.settings,
+      ...loadedSettings,
+      hiddenLevels: new Set(loadedSettings.hiddenLevels || []),
+      timecodeHiddenLevels: new Set(loadedSettings.timecodeHiddenLevels || [])
+    };
+
     this.timepoints = data.timepoints || [];
     this.bubbles = data.bubbles || [];
     this.markers = data.markers || [];
+
+    // Load analysis layers
+    if (data.analysisLayers) {
+      this.analysisLayers = data.analysisLayers;
+      this.currentLayerId = data.currentLayerId || 'default';
+    }
 
     this.notifyChange();
   }
@@ -748,5 +838,139 @@ export class Timeline {
     this.markers = [];
     this.clearSelection();
     this.notifyChange();
+  }
+
+  /**
+   * Toggle level visibility
+   */
+  toggleLevelVisibility(level) {
+    if (this.settings.hiddenLevels.has(level)) {
+      this.settings.hiddenLevels.delete(level);
+    } else {
+      this.settings.hiddenLevels.add(level);
+    }
+    this.notifyChange();
+  }
+
+  /**
+   * Check if level is visible
+   */
+  isLevelVisible(level) {
+    return !this.settings.hiddenLevels.has(level);
+  }
+
+  /**
+   * Toggle timecode visibility for a level
+   */
+  toggleTimecodeForLevel(level) {
+    if (this.settings.timecodeHiddenLevels.has(level)) {
+      this.settings.timecodeHiddenLevels.delete(level);
+    } else {
+      this.settings.timecodeHiddenLevels.add(level);
+    }
+    this.notifyChange();
+  }
+
+  /**
+   * Check if timecodes should show for level
+   */
+  showTimecodesForLevel(level) {
+    return this.settings.showTimecodes && !this.settings.timecodeHiddenLevels.has(level);
+  }
+
+  /**
+   * Set font settings
+   */
+  setFontSettings(settings) {
+    this.settings.fontSize = settings.fontSize || this.settings.fontSize;
+    this.settings.fontFamily = settings.fontFamily || this.settings.fontFamily;
+    this.settings.fontBold = settings.fontBold !== undefined ? settings.fontBold : this.settings.fontBold;
+    this.settings.fontItalic = settings.fontItalic !== undefined ? settings.fontItalic : this.settings.fontItalic;
+    this.notifyChange();
+  }
+
+  /**
+   * Add a new analysis layer
+   */
+  addAnalysisLayer(name) {
+    const layer = {
+      id: this.generateId(),
+      name: name || `Analysis ${this.analysisLayers.length + 1}`,
+      visible: true
+    };
+    this.analysisLayers.push(layer);
+    return layer;
+  }
+
+  /**
+   * Switch to analysis layer
+   */
+  switchToLayer(layerId) {
+    const layer = this.analysisLayers.find(l => l.id === layerId);
+    if (layer) {
+      this.currentLayerId = layerId;
+      this.notifyChange();
+    }
+  }
+
+  /**
+   * Get bubbles for current layer
+   */
+  getBubblesForCurrentLayer() {
+    return this.bubbles.filter(b => !b.layerId || b.layerId === this.currentLayerId);
+  }
+
+  /**
+   * Select next bubble at same level (left/right navigation)
+   */
+  selectNextBubble(direction = 1) {
+    if (this.selectedBubbles.size !== 1) return null;
+
+    const currentId = Array.from(this.selectedBubbles)[0];
+    const currentBubble = this.getBubble(currentId);
+    if (!currentBubble) return null;
+
+    // Get bubbles at same level, sorted by start time
+    const sameLevelBubbles = this.bubbles
+      .filter(b => b.level === currentBubble.level)
+      .map(b => {
+        const startTp = this.timepoints.find(tp => tp.id === b.startTimepointId);
+        return { bubble: b, startTime: startTp ? startTp.time : 0 };
+      })
+      .sort((a, b) => a.startTime - b.startTime);
+
+    const currentIndex = sameLevelBubbles.findIndex(item => item.bubble.id === currentId);
+    if (currentIndex === -1) return null;
+
+    const nextIndex = currentIndex + direction;
+    if (nextIndex >= 0 && nextIndex < sameLevelBubbles.length) {
+      const nextBubble = sameLevelBubbles[nextIndex].bubble;
+      this.selectBubble(nextBubble.id, false);
+      return nextBubble;
+    }
+    return null;
+  }
+
+  /**
+   * Apply color to all selected bubbles
+   */
+  setSelectedBubblesColor(color) {
+    if (this.selectedBubbles.size === 0) return;
+    this.saveState();
+    for (const id of this.selectedBubbles) {
+      const bubble = this.getBubble(id);
+      if (bubble) {
+        bubble.color = color;
+      }
+    }
+    this.notifyChange();
+  }
+
+  /**
+   * Get all unique levels in use
+   */
+  getAllLevels() {
+    const levels = new Set(this.bubbles.map(b => b.level));
+    return Array.from(levels).sort((a, b) => a - b);
   }
 }

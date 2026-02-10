@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readFile: (filePath) => ipcRenderer.invoke('fs:readFile', filePath),
   writeFile: (filePath, data) => ipcRenderer.invoke('fs:writeFile', filePath, data),
   readAudioFile: (filePath) => ipcRenderer.invoke('fs:readAudioFile', filePath),
+  resolvePath: (basePath, relativePath) => ipcRenderer.invoke('fs:resolvePath', basePath, relativePath),
+  fileExists: (filePath) => ipcRenderer.invoke('fs:fileExists', filePath),
 
   // Menu event listeners
   onMenuOpenAudio: (callback) => ipcRenderer.on('menu-open-audio', callback),

@@ -39,6 +39,14 @@ export class TimelineRenderer {
     this.draggingTimepoint = null;
     this.draggingMarker = null;
 
+    // Drag-select (marquee) state
+    this.isDragSelecting = false;
+    this.dragSelectStart = null;  // {x, y}
+    this.dragSelectCurrent = null; // {x, y}
+
+    // Playhead dragging state
+    this.draggingPlayhead = false;
+
     // Bind resize handler
     this.resizeObserver = new ResizeObserver(() => {
       if (this.initialized) {
@@ -49,6 +57,9 @@ export class TimelineRenderer {
 
     // Set up event listeners
     this.setupEventListeners();
+
+    // Scroll wheel zoom
+    this.setupWheelZoom();
   }
 
   /**
@@ -60,6 +71,50 @@ export class TimelineRenderer {
     this.canvas.addEventListener('mouseup', (e) => this.handleMouseUp(e));
     this.canvas.addEventListener('mouseleave', () => this.handleMouseLeave());
     this.canvas.addEventListener('dblclick', (e) => this.handleDoubleClick(e));
+  }
+
+  /**
+   * Setup scroll wheel zoom
+   */
+  setupWheelZoom() {
+    this.canvas.addEventListener('wheel', (e) => {
+      // Only zoom if Ctrl/Cmd is held, or if it's a pinch gesture (ctrlKey is true for pinch)
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+
+        const oldZoom = this.zoom;
+        const scrollContainer = this.canvas.parentElement;
+
+        // Mouse position within the scroll container's viewport
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const mouseXInViewport = e.clientX - containerRect.left;
+
+        // Mouse position within the full (scrolled) canvas
+        const mouseXInCanvas = mouseXInViewport + scrollContainer.scrollLeft;
+
+        // Determine zoom direction — use a gentle factor for smooth pinch zoom
+        const delta = e.deltaY > 0 ? -1 : 1;
+        const zoomFactor = 1.02; // Slow, smooth zoom (was 1.1)
+
+        if (delta > 0) {
+          this.zoom = Math.min(10, this.zoom * zoomFactor);
+        } else {
+          this.zoom = Math.max(1, this.zoom / zoomFactor);
+        }
+
+        // Notify zoom change
+        if (this.onZoomChange) {
+          this.onZoomChange(this.zoom);
+        }
+
+        // Resize the canvas to the new zoom level
+        this.resize();
+
+        // Adjust scroll so the point under the mouse stays anchored
+        const scale = this.zoom / oldZoom;
+        scrollContainer.scrollLeft = (mouseXInCanvas * scale) - mouseXInViewport;
+      }
+    }, { passive: false });
   }
 
   /**
@@ -79,6 +134,24 @@ export class TimelineRenderer {
   handleMouseMove(e) {
     const pos = this.getMousePos(e);
 
+    // Handle playhead dragging
+    if (this.draggingPlayhead) {
+      const time = this.getTimeFromX(pos.x);
+      if (this.onSeek) {
+        this.onSeek(time);
+      }
+      this.render();
+      return;
+    }
+
+    // Handle drag-select
+    if (this.isDragSelecting) {
+      this.dragSelectCurrent = pos;
+      this.updateDragSelection();
+      this.render();
+      return;
+    }
+
     // Handle timepoint dragging
     if (this.draggingTimepoint) {
       const time = this.getTimeFromX(pos.x);
@@ -91,6 +164,16 @@ export class TimelineRenderer {
     if (this.draggingMarker) {
       const time = this.getTimeFromX(pos.x);
       this.timeline.moveMarker(this.draggingMarker, time);
+      this.render();
+      return;
+    }
+
+    // Check for playhead hover
+    if (this.isNearPlayhead(pos.x, pos.y)) {
+      this.hoveredTimepoint = null;
+      this.hoveredMarker = null;
+      this.hoveredBubble = null;
+      this.canvas.style.cursor = 'ew-resize';
       this.render();
       return;
     }
@@ -121,7 +204,12 @@ export class TimelineRenderer {
           this.canvas.style.cursor = 'pointer';
         } else {
           this.hoveredBubble = null;
-          this.canvas.style.cursor = 'default';
+          // Show pointer cursor on timeline baseline area to indicate click-to-seek
+          if (this.isOnTimelineArea(pos.x, pos.y)) {
+            this.canvas.style.cursor = 'pointer';
+          } else {
+            this.canvas.style.cursor = 'default';
+          }
         }
       }
     }
@@ -134,6 +222,13 @@ export class TimelineRenderer {
    */
   handleMouseDown(e) {
     const pos = this.getMousePos(e);
+
+    // Check for playhead grab (highest priority)
+    if (this.isNearPlayhead(pos.x, pos.y)) {
+      this.draggingPlayhead = true;
+      this.canvas.style.cursor = 'ew-resize';
+      return;
+    }
 
     // Check for timepoint click
     const timepoint = this.getTimepointAtPosition(pos.x, pos.y);
@@ -160,8 +255,23 @@ export class TimelineRenderer {
       if (this.onBubbleSelect) {
         this.onBubbleSelect(bubble);
       }
+      // Seek to bubble start when not playing
+      if (this.onBubbleClick) {
+        this.onBubbleClick(bubble);
+      }
+    } else if (this.isOnTimelineArea(pos.x, pos.y)) {
+      // Click on timeline baseline area → seek to that time
+      const time = this.getTimeFromX(pos.x);
+      if (this.onSeek) {
+        this.onSeek(time);
+      }
     } else {
+      // Start drag-select on empty space above timeline
       this.timeline.clearSelection();
+      this.isDragSelecting = true;
+      this.dragSelectStart = pos;
+      this.dragSelectCurrent = pos;
+      this.canvas.style.cursor = 'crosshair';
     }
 
     this.render();
@@ -171,6 +281,20 @@ export class TimelineRenderer {
    * Handle mouse up
    */
   handleMouseUp(e) {
+    if (this.draggingPlayhead) {
+      this.draggingPlayhead = false;
+      this.canvas.style.cursor = 'default';
+      this.render();
+      return;
+    }
+    if (this.isDragSelecting) {
+      this.isDragSelecting = false;
+      this.dragSelectStart = null;
+      this.dragSelectCurrent = null;
+      this.canvas.style.cursor = 'default';
+      this.render();
+      return;
+    }
     if (this.draggingTimepoint) {
       this.timeline.endTimepointDrag();
     }
@@ -192,6 +316,12 @@ export class TimelineRenderer {
     this.hoveredBubble = null;
     this.hoveredTimepoint = null;
     this.hoveredMarker = null;
+    this.draggingPlayhead = false;
+    if (this.isDragSelecting) {
+      this.isDragSelecting = false;
+      this.dragSelectStart = null;
+      this.dragSelectCurrent = null;
+    }
     if (this.draggingTimepoint) {
       this.timeline.endTimepointDrag();
     }
@@ -214,6 +344,91 @@ export class TimelineRenderer {
     if (bubble && this.onBubbleDoubleClick) {
       this.onBubbleDoubleClick(bubble);
     }
+  }
+
+  /**
+   * Update selection based on current drag-select rectangle
+   */
+  updateDragSelection() {
+    if (!this.dragSelectStart || !this.dragSelectCurrent) return;
+
+    const x1 = Math.min(this.dragSelectStart.x, this.dragSelectCurrent.x);
+    const x2 = Math.max(this.dragSelectStart.x, this.dragSelectCurrent.x);
+    const y1 = Math.min(this.dragSelectStart.y, this.dragSelectCurrent.y);
+    const y2 = Math.max(this.dragSelectStart.y, this.dragSelectCurrent.y);
+
+    // Clear current selection and find all bubbles intersecting the rectangle
+    this.timeline.selectedBubbles.clear();
+    this.timeline.selectedTimepoint = null;
+    this.timeline.selectedMarker = null;
+
+    for (const bubble of this.timeline.bubbles) {
+      if (!this.timeline.isLevelVisible(bubble.level)) continue;
+
+      const bounds = this.getBubbleBounds(bubble);
+      if (!bounds) continue;
+
+      // Check if bubble bounds intersect with selection rectangle
+      const bx1 = bounds.x;
+      const bx2 = bounds.x + bounds.width;
+      const by1 = bounds.y;
+      const by2 = bounds.baseY;
+
+      const intersects = bx1 < x2 && bx2 > x1 && by1 < y2 && by2 > y1;
+      if (intersects) {
+        this.timeline.selectedBubbles.add(bubble.id);
+      }
+    }
+  }
+
+  /**
+   * Render the drag-select marquee rectangle
+   */
+  renderDragSelectRect() {
+    if (!this.isDragSelecting || !this.dragSelectStart || !this.dragSelectCurrent) return;
+
+    const x = Math.min(this.dragSelectStart.x, this.dragSelectCurrent.x);
+    const y = Math.min(this.dragSelectStart.y, this.dragSelectCurrent.y);
+    const w = Math.abs(this.dragSelectCurrent.x - this.dragSelectStart.x);
+    const h = Math.abs(this.dragSelectCurrent.y - this.dragSelectStart.y);
+
+    // Fill
+    this.ctx.fillStyle = 'rgba(99, 102, 241, 0.15)';
+    this.ctx.fillRect(x, y, w, h);
+
+    // Border
+    this.ctx.strokeStyle = 'rgba(99, 102, 241, 0.6)';
+    this.ctx.lineWidth = 1;
+    this.ctx.setLineDash([4, 4]);
+    this.ctx.strokeRect(x, y, w, h);
+    this.ctx.setLineDash([]);
+  }
+
+  /**
+   * Check if position is near the playhead (triangle + line)
+   */
+  isNearPlayhead(x, y) {
+    const playheadX = this.getXFromTime(this.currentTime);
+    const lineY = this.getTimelineLineY();
+    const maxLevel = this.timeline.getMaxLevel();
+    const topY = lineY - this.padding.top - (maxLevel * (this.levelHeight + this.levelGap)) - 10;
+
+    // Check if near the playhead line (within 8px horizontally, between topY and lineY)
+    const nearLine = Math.abs(x - playheadX) < 8 && y >= topY - 5 && y <= lineY + 5;
+    // Check if near the triangle (within 10px of the triangle tip area)
+    const nearTriangle = Math.abs(x - playheadX) < 10 && y >= topY - 5 && y <= topY + 15;
+
+    return nearLine || nearTriangle;
+  }
+
+  /**
+   * Check if position is on the timeline baseline area (for click-to-seek)
+   */
+  isOnTimelineArea(x, y) {
+    const lineY = this.getTimelineLineY();
+    // The timeline area is the baseline region: from 20px above the line to 30px below
+    return y >= lineY - 20 && y <= lineY + 30 &&
+           x >= this.padding.left && x <= (this.canvas.width / (window.devicePixelRatio || 1)) - this.padding.right;
   }
 
   /**
@@ -428,6 +643,9 @@ export class TimelineRenderer {
 
     // Draw time labels
     this.renderTimeLabels();
+
+    // Draw drag-select marquee (on top of everything)
+    this.renderDragSelectRect();
   }
 
   /**
@@ -464,7 +682,9 @@ export class TimelineRenderer {
   renderBubbles() {
     // Sort by level DESCENDING - higher levels render FIRST (in back)
     // so lower levels render on top (in front)
-    const sortedBubbles = [...this.timeline.bubbles].sort((a, b) => b.level - a.level);
+    const sortedBubbles = [...this.timeline.bubbles]
+      .filter(b => this.timeline.isLevelVisible(b.level))
+      .sort((a, b) => b.level - a.level);
 
     for (const bubble of sortedBubbles) {
       this.renderBubble(bubble);
@@ -537,24 +757,69 @@ export class TimelineRenderer {
       this.ctx.stroke();
     }
 
-    // Draw label - position near top of arc
-    if (bubble.label && width > 30 && height > 20) {
-      this.ctx.fillStyle = this.getContrastColor(bubble.color);
-      this.ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
-      this.ctx.textAlign = 'center';
-      this.ctx.textBaseline = 'middle';
+    // Draw label - always inside the bubble, truncated if needed
+    if (bubble.label) {
+      const baseFontSize = this.timeline.settings.fontSize || 13;
+      const fontFamily = this.getFontFamily();
+      const fontWeight = this.timeline.settings.fontBold ? 'bold' : 'normal';
+      const fontStyle = this.timeline.settings.fontItalic ? 'italic' : 'normal';
 
-      // Truncate label if too long
-      let label = bubble.label;
-      const maxWidth = width - 16;
-      while (this.ctx.measureText(label).width > maxWidth && label.length > 3) {
-        label = label.slice(0, -4) + '...';
+      // Use smaller font for small bubbles
+      const fontSize = (width < 40 || height < 25) ? Math.max(8, baseFontSize - 3) : baseFontSize;
+      const padding = width < 40 ? 4 : 8;
+      const maxWidth = Math.max(0, width - padding * 2);
+
+      // Don't render text if bubble is too tiny to show anything
+      if (maxWidth > 6) {
+        this.ctx.fillStyle = this.getContrastColor(bubble.color);
+        this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
+
+        const labelMetrics = this.ctx.measureText(bubble.label);
+        const labelWidth = labelMetrics.width;
+
+        // Position label near top of the arc
+        const labelY = y + Math.min(curveRadius, height * 0.4);
+
+        if (labelWidth <= maxWidth) {
+          // Label fits - draw it normally
+          this.ctx.fillText(bubble.label, x + width / 2, labelY);
+        } else {
+          // Truncate with ellipsis
+          const ellipsis = '…';
+          let label = bubble.label;
+          let truncatedWidth = this.ctx.measureText(label + ellipsis).width;
+
+          while (truncatedWidth > maxWidth && label.length > 1) {
+            label = label.slice(0, -1);
+            truncatedWidth = this.ctx.measureText(label + ellipsis).width;
+          }
+
+          // Only show if we can fit at least 1 character + ellipsis
+          if (label.length >= 1 && this.ctx.measureText(label + ellipsis).width <= maxWidth) {
+            this.ctx.fillText(label + ellipsis, x + width / 2, labelY);
+          } else if (this.ctx.measureText(ellipsis).width <= maxWidth) {
+            // Just show ellipsis if even one char doesn't fit
+            this.ctx.fillText(ellipsis, x + width / 2, labelY);
+          }
+        }
       }
-
-      // Position label near top of the arc
-      const labelY = y + Math.min(curveRadius, height * 0.4);
-      this.ctx.fillText(label, x + width / 2, labelY);
     }
+  }
+
+
+  /**
+   * Get font family based on settings
+   */
+  getFontFamily() {
+    const families = {
+      system: '-apple-system, BlinkMacSystemFont, sans-serif',
+      serif: 'Georgia, Times New Roman, serif',
+      mono: 'SF Mono, Menlo, monospace',
+      sans: 'Helvetica Neue, Arial, sans-serif'
+    };
+    return families[this.timeline.settings.fontFamily] || families.system;
   }
 
   /**

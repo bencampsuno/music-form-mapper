@@ -1,3 +1,5 @@
+import { TimFormatConverter } from './TimFormatConverter.js';
+
 /**
  * FileManager - Handles file operations for the timeline
  */
@@ -53,8 +55,20 @@ export class FileManager {
 
     this.currentFilePath = filePath;
 
+    // Detect format: .tim (XML) vs .atl/.json (JSON)
+    const content = fileResult.data;
+
+    if (TimFormatConverter.isTimFormat(content)) {
+      try {
+        const data = TimFormatConverter.importTim(content);
+        return { path: filePath, data };
+      } catch (e) {
+        throw new Error(`Failed to parse .tim file: ${e.message}`);
+      }
+    }
+
     try {
-      const data = JSON.parse(fileResult.data);
+      const data = JSON.parse(content);
       return { path: filePath, data };
     } catch (e) {
       throw new Error('Invalid timeline file format');
@@ -99,8 +113,13 @@ export class FileManager {
    * @returns {Promise<string>} - File path
    */
   async saveTimelineToPath(timelineData, filePath) {
-    const jsonString = JSON.stringify(timelineData, null, 2);
-    const result = await window.electronAPI.writeFile(filePath, jsonString);
+    // Determine format based on file extension
+    const isTim = filePath.toLowerCase().endsWith('.tim');
+    const content = isTim
+      ? TimFormatConverter.exportTim(timelineData)
+      : JSON.stringify(timelineData, null, 2);
+
+    const result = await window.electronAPI.writeFile(filePath, content);
 
     if (!result.success) {
       throw new Error(`Failed to save timeline: ${result.error}`);
