@@ -54,6 +54,21 @@ These were all coded during sessions 1 and 2. They need to be tested.
 
 These are features the user has asked for. They will be coded in a future session.
 
+### Cleanup: Remove emoji functionality entirely
+- **What it does:** Remove the emoji button from the toolbar, the emoji picker modal, and all emoji rendering from the timeline canvas.
+- **Why:** The existing "marker" feature already covers this use case. Removing it simplifies the UI.
+- **Files to touch:** `index.html` (remove button + modal), `renderer.js` (remove emoji methods), `TimelineRenderer.js` (remove emoji rendering), `Timeline.js` (remove emoji data).
+
+### Fix: Layers panel — toggle visibility and instant timeline preview
+- **What it does (part 1 — toggle):** The Layers modal should have a toggle switch next to each layer so you can show or hide individual layers on the timeline.
+- **What it does (part 2 — instant preview):** When you add a new layer in the Layers modal, it should immediately appear in the timeline view without having to close the modal first.
+- **Files to touch:** `renderer.js` (populateLayersList, addNewLayer), `Timeline.js` (layer visibility logic), `TimelineRenderer.js` (filter bubbles by layer visibility).
+
+### Visual: Dark mode readability — bubble borders, text, and contrast
+- **The problem:** Dark-colored bubbles (e.g. teal, navy) on the dark background (#1a1a2e) are nearly invisible. Bubble borders use a *darkened* version of the fill color, which makes them even harder to see. Text inside bubbles is barely readable.
+- **Approach TBD** — see ideas listed in the session notes / user decision.
+- **Files to touch:** `TimelineRenderer.js` (bubble rendering, border color, text color).
+
 ### Feature: Hashtag and [[bracket]] annotation search with visual highlighting
 - **What it does:**
   - In any bubble's annotation text, you can write `#tag` or `[[tag name]]`
