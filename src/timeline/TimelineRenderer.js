@@ -708,13 +708,16 @@ export class TimelineRenderer {
     // Draw timeline line
     this.renderTimelineLine();
 
-    // Draw waveform BEHIND bubbles so it shows through them
+    // Pass 1: draw bubble FILLS only (semi-transparent shapes + borders, no text yet)
+    this.renderBubbleFills();
+
+    // Pass 2: draw waveform ON TOP of fills — now visible through all levels
     this.renderWaveformOverlay();
 
-    // Draw bubbles (semi-transparent, so waveform shows through)
-    this.renderBubbles();
+    // Pass 3: draw bubble LABELS on top of the waveform — text always readable
+    this.renderBubbleLabels();
 
-    // Draw emoji markers on top of bubbles
+    // Draw emoji markers on top of everything
     this.renderEmojis();
 
     // Draw timepoints
@@ -762,24 +765,39 @@ export class TimelineRenderer {
   }
 
   /**
-   * Render all bubbles
+   * Pass 1 — draw only the filled shapes and borders for every bubble.
+   * Text is deliberately omitted here so the waveform can be drawn on top
+   * of the fills before labels are painted.
    */
-  renderBubbles() {
-    // Sort by level DESCENDING - higher levels render FIRST (in back)
-    // so lower levels render on top (in front)
+  renderBubbleFills() {
+    // Sort DESCENDING so higher levels (wider arcs) render first / in back
     const sortedBubbles = [...this.timeline.bubbles]
       .filter(b => this.timeline.isLevelVisible(b.level))
       .sort((a, b) => b.level - a.level);
 
     for (const bubble of sortedBubbles) {
-      this.renderBubble(bubble);
+      this.renderBubbleFill(bubble);
     }
   }
 
   /**
-   * Render a single bubble as a nested arc/dome
+   * Pass 3 — draw only the text labels for every bubble, in the same order
+   * as the fills. Called AFTER renderWaveformOverlay() so labels sit on top.
    */
-  renderBubble(bubble) {
+  renderBubbleLabels() {
+    const sortedBubbles = [...this.timeline.bubbles]
+      .filter(b => this.timeline.isLevelVisible(b.level))
+      .sort((a, b) => b.level - a.level);
+
+    for (const bubble of sortedBubbles) {
+      this.renderBubbleLabel(bubble);
+    }
+  }
+
+  /**
+   * Draw the filled shape and border for a single bubble (no text).
+   */
+  renderBubbleFill(bubble) {
     const bounds = this.getBubbleBounds(bubble);
     if (!bounds || bounds.width < 1 || bounds.height < 1) return;
 
@@ -845,74 +863,77 @@ export class TimelineRenderer {
       this.ctx.shadowBlur = 10;
       this.ctx.stroke();
       this.ctx.shadowBlur = 0;
+      this.ctx.shadowColor = 'transparent'; // prevent glow bleeding into waveform
     } else if (isHovered) {
       this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
       this.ctx.lineWidth = 2;
       this.ctx.stroke();
     }
+    // Note: text is drawn in a separate pass (renderBubbleLabel) AFTER the
+    // waveform overlay, so it always sits on top of the waveform bars.
+  }
 
-    // Draw label - always inside the bubble, truncated if needed
-    if (bubble.label) {
-      const baseFontSize = this.timeline.settings.fontSize || 13;
-      const fontFamily = this.getFontFamily();
-      const fontWeight = this.timeline.settings.fontBold ? 'bold' : 'normal';
-      const fontStyle = this.timeline.settings.fontItalic ? 'italic' : 'normal';
+  /**
+   * Draw the text label for a single bubble.
+   * Called after renderWaveformOverlay() so labels render on top of waveform bars.
+   *
+   * Each label is positioned 12 px below its OWN bubble's top edge, so outer
+   * (higher-level) bubbles have their text near their own top, and inner
+   * (lower-level) bubbles have their text near theirs — giving a clear visual
+   * hierarchy instead of every label sitting on the same horizontal line.
+   */
+  renderBubbleLabel(bubble) {
+    if (!bubble.label) return;
 
-      // Always use the same font size regardless of bubble width or height.
-      // Previously the code shrank the font for narrow/small bubbles, which caused
-      // labels to appear at inconsistent sizes and vertical positions.
-      const fontSize = baseFontSize;
-      const padding = 8;
-      const maxWidth = Math.max(0, width - padding * 2);
+    const bounds = this.getBubbleBounds(bubble);
+    if (!bounds || bounds.width < 1 || bounds.height < 1) return;
 
-      // Don't render text if bubble is too tiny to show anything
-      if (maxWidth > 6) {
-        // Always white text with a dark halo behind it.
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-        this.ctx.shadowBlur = 4;
+    const { x, y, width } = bounds;
 
-        this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-        this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
+    const baseFontSize = this.timeline.settings.fontSize || 13;
+    const fontFamily   = this.getFontFamily();
+    const fontWeight   = this.timeline.settings.fontBold   ? 'bold'   : 'normal';
+    const fontStyle    = this.timeline.settings.fontItalic ? 'italic' : 'normal';
 
-        const labelMetrics = this.ctx.measureText(bubble.label);
-        const labelWidth = labelMetrics.width;
+    const padding  = 8;
+    const maxWidth = Math.max(0, width - padding * 2);
+    if (maxWidth <= 6) return;
 
-        // Anchor ALL labels to the same fixed height above the timeline baseline.
-        // baseY is the bottom edge shared by every bubble at every level, so
-        // subtracting a fixed offset keeps every label on the same horizontal line
-        // no matter how wide or tall the bubble is.
-        const labelY = baseY - 18;
+    // 12 px below this bubble's own top — each level gets its own "row"
+    const labelY = y + 12;
 
-        if (labelWidth <= maxWidth) {
-          // Label fits - draw it normally
-          this.ctx.fillText(bubble.label, x + width / 2, labelY);
-        } else {
-          // Truncate with ellipsis
-          const ellipsis = '…';
-          let label = bubble.label;
-          let truncatedWidth = this.ctx.measureText(label + ellipsis).width;
+    this.ctx.fillStyle   = '#ffffff';
+    this.ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    this.ctx.shadowBlur  = 4;
+    this.ctx.font        = `${fontStyle} ${fontWeight} ${baseFontSize}px ${fontFamily}`;
+    this.ctx.textAlign   = 'center';
+    this.ctx.textBaseline = 'middle';
 
-          while (truncatedWidth > maxWidth && label.length > 1) {
-            label = label.slice(0, -1);
-            truncatedWidth = this.ctx.measureText(label + ellipsis).width;
-          }
+    const labelWidth = this.ctx.measureText(bubble.label).width;
 
-          // Only show if we can fit at least 1 character + ellipsis
-          if (label.length >= 1 && this.ctx.measureText(label + ellipsis).width <= maxWidth) {
-            this.ctx.fillText(label + ellipsis, x + width / 2, labelY);
-          } else if (this.ctx.measureText(ellipsis).width <= maxWidth) {
-            // Just show ellipsis if even one char doesn't fit
-            this.ctx.fillText(ellipsis, x + width / 2, labelY);
-          }
-        }
+    if (labelWidth <= maxWidth) {
+      this.ctx.fillText(bubble.label, x + width / 2, labelY);
+    } else {
+      // Truncate with ellipsis
+      const ellipsis = '…';
+      let label = bubble.label;
+      let truncatedWidth = this.ctx.measureText(label + ellipsis).width;
 
-        // Reset shadow so it doesn't bleed into timepoints, markers, etc.
-        this.ctx.shadowBlur = 0;
-        this.ctx.shadowColor = 'transparent';
+      while (truncatedWidth > maxWidth && label.length > 1) {
+        label = label.slice(0, -1);
+        truncatedWidth = this.ctx.measureText(label + ellipsis).width;
+      }
+
+      if (label.length >= 1 && this.ctx.measureText(label + ellipsis).width <= maxWidth) {
+        this.ctx.fillText(label + ellipsis, x + width / 2, labelY);
+      } else if (this.ctx.measureText(ellipsis).width <= maxWidth) {
+        this.ctx.fillText(ellipsis, x + width / 2, labelY);
       }
     }
+
+    // Always reset shadow after text so it doesn't bleed into other elements
+    this.ctx.shadowBlur  = 0;
+    this.ctx.shadowColor = 'transparent';
   }
 
 
@@ -1199,10 +1220,10 @@ export class TimelineRenderer {
     // This is the same baseY used in getBubbleBounds() for level-1 bubbles.
     const baseY = lineY - 10;
 
-    // The waveform can grow upward by at most one full level height.
-    // We only draw the TOP half (positive peaks) so it reads like a histogram
-    // rising from the bubble's floor — easy to read, not cluttered.
-    const maxHeight = this.levelHeight * 0.92; // leave a little headroom at the top
+    // Waveform bars grow upward from the baseline.
+    // Cap at 65% of level height (~32 px) so level-1 bubble text (y + 12 ≈ baseY - 38)
+    // always sits above the tallest bars and the two don't overlap.
+    const maxHeight = this.levelHeight * 0.65;
 
     // Current-time pixel position — bars to the left are "played" (brighter colour)
     const currentTimePx = this.getXFromTime(this.currentTime) - this.padding.left;

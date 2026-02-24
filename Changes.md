@@ -80,9 +80,14 @@ These are features the user has asked for. They will be coded in a future sessio
 - **Files to touch:** `index.html` (add speed buttons to playback controls), `AudioEngine.js` (set playbackRate on the audio element), `renderer.js` (wire up button clicks), `styles/main.css` (style the speed buttons).
 - **Status:** REQUESTED — not yet coded.
 
-### Fix: Bubble label text — consistent size and position **PENDING REVIEW**
-- **The problem:** Labels were getting smaller and jumping upward inside cramped/narrow bubbles because the code was shrinking the font and repositioning the text based on the bubble's curve geometry.
-- **What was changed:** `TimelineRenderer.js` — always use the full `baseFontSize` regardless of bubble dimensions; anchor all labels to a fixed height (`baseY - 18px`) above the shared timeline baseline, so every label sits at the same vertical position across all bubbles.
+### Fix: Bubble label text — consistent size, correct hierarchy, above waveform **PENDING REVIEW**
+- **The problem (original):** Labels were getting smaller and jumping upward in narrow bubbles due to font shrinking and curve-relative positioning.
+- **The problem (second pass):** After fixing size/position, all labels appeared on the same horizontal line — outer (level-2+) bubbles looked the same as inner (level-1) bubbles. Also, waveform was drawn behind bubble fills so it disappeared under multiple stacked layers.
+- **What was changed:** `TimelineRenderer.js` — full 3-pass rendering pipeline:
+  1. **Pass 1** `renderBubbleFills()` — draws all bubble shapes and borders only (no text)
+  2. **Pass 2** `renderWaveformOverlay()` — waveform is now drawn ON TOP of fills, visible through all levels
+  3. **Pass 3** `renderBubbleLabels()` — text drawn on top of waveform; each label anchored 12 px below ITS OWN bubble's top edge, so level-2 text is higher up and level-1 text is lower, giving correct visual hierarchy
+  - Waveform max bar height reduced to 65% of level height so level-1 text (near bubble top) doesn't overlap with tallest bars
 
 ### Feature: Hashtag and [[bracket]] annotation search with visual highlighting
 - **What it does:**
