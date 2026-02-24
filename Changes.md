@@ -74,6 +74,16 @@ These are features the user has asked for. They will be coded in a future sessio
   - `Timeline.js` — default and scheme colors updated to brighter, more saturated values that pop off the dark background
   - `renderer.js` — color picker palette updated to remove very dark swatches and replace with brighter alternatives
 
+### Feature: Playback speed control (0.5×, 1×, 2×, 3×)
+- **What it does:** Adds speed buttons in the playback bar so you can slow down or speed up playback — useful for transcription or catching fast passages.
+- **Options:** 0.5×, 1×, 2×, 3×
+- **Files to touch:** `index.html` (add speed buttons to playback controls), `AudioEngine.js` (set playbackRate on the audio element), `renderer.js` (wire up button clicks), `styles/main.css` (style the speed buttons).
+- **Status:** REQUESTED — not yet coded.
+
+### Fix: Bubble label text — consistent size and position **PENDING REVIEW**
+- **The problem:** Labels were getting smaller and jumping upward inside cramped/narrow bubbles because the code was shrinking the font and repositioning the text based on the bubble's curve geometry.
+- **What was changed:** `TimelineRenderer.js` — always use the full `baseFontSize` regardless of bubble dimensions; anchor all labels to a fixed height (`baseY - 18px`) above the shared timeline baseline, so every label sits at the same vertical position across all bubbles.
+
 ### Feature: Hashtag and [[bracket]] annotation search with visual highlighting
 - **What it does:**
   - In any bubble's annotation text, you can write `#tag` or `[[tag name]]`

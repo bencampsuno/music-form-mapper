@@ -858,17 +858,16 @@ export class TimelineRenderer {
       const fontWeight = this.timeline.settings.fontBold ? 'bold' : 'normal';
       const fontStyle = this.timeline.settings.fontItalic ? 'italic' : 'normal';
 
-      // Use smaller font for small bubbles
-      const fontSize = (width < 40 || height < 25) ? Math.max(8, baseFontSize - 3) : baseFontSize;
-      const padding = width < 40 ? 4 : 8;
+      // Always use the same font size regardless of bubble width or height.
+      // Previously the code shrank the font for narrow/small bubbles, which caused
+      // labels to appear at inconsistent sizes and vertical positions.
+      const fontSize = baseFontSize;
+      const padding = 8;
       const maxWidth = Math.max(0, width - padding * 2);
 
       // Don't render text if bubble is too tiny to show anything
       if (maxWidth > 6) {
         // Always white text with a dark halo behind it.
-        // The bubble fill is semi-transparent so the effective background
-        // is always dark — getContrastColor() can't detect that correctly,
-        // so we skip it and always go white.
         this.ctx.fillStyle = '#ffffff';
         this.ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
         this.ctx.shadowBlur = 4;
@@ -880,8 +879,11 @@ export class TimelineRenderer {
         const labelMetrics = this.ctx.measureText(bubble.label);
         const labelWidth = labelMetrics.width;
 
-        // Position label near top of the arc
-        const labelY = y + Math.min(curveRadius, height * 0.4);
+        // Anchor ALL labels to the same fixed height above the timeline baseline.
+        // baseY is the bottom edge shared by every bubble at every level, so
+        // subtracting a fixed offset keeps every label on the same horizontal line
+        // no matter how wide or tall the bubble is.
+        const labelY = baseY - 18;
 
         if (labelWidth <= maxWidth) {
           // Label fits - draw it normally
