@@ -14,7 +14,8 @@ export class Timeline {
     this.settings = {
       bubbleShape: 'rounded',
       colorScheme: 'default',
-      levelColors: ['#4A90D9', '#7CB342', '#FFA726', '#AB47BC', '#26A69A', '#EF5350'],
+      // Brighter, more saturated colours — easier to distinguish on the dark background
+      levelColors: ['#5BA8FF', '#91D44B', '#FFB830', '#C97ED8', '#2DD4BF', '#FF6060'],
       // Font settings
       fontSize: 13,
       fontFamily: 'system',
@@ -35,7 +36,8 @@ export class Timeline {
     this.emojis = [];
 
     // Multiple analysis layers support
-    this.analysisLayers = [{ id: 'default', name: 'Analysis 1', visible: true }];
+    // opacity: how transparent the bubble fills are (0 = invisible, 1 = solid)
+    this.analysisLayers = [{ id: 'default', name: 'Analysis 1', visible: true, opacity: 0.35 }];
     this.currentLayerId = 'default';
 
     // Undo/Redo stacks
@@ -832,11 +834,12 @@ export class Timeline {
    */
   setColorScheme(scheme) {
     const schemes = {
-      default: ['#4A90D9', '#7CB342', '#FFA726', '#AB47BC', '#26A69A', '#EF5350'],
-      warm: ['#EF5350', '#FF7043', '#FFA726', '#FFCA28', '#FFE082', '#FFCC80'],
-      cool: ['#42A5F5', '#29B6F6', '#26C6DA', '#26A69A', '#66BB6A', '#9CCC65'],
-      monochrome: ['#424242', '#616161', '#757575', '#9E9E9E', '#BDBDBD', '#E0E0E0'],
-      colorblind: ['#0077BB', '#33BBEE', '#009988', '#EE7733', '#CC3311', '#EE3377']
+      // All schemes use brighter, higher-contrast colours for dark-mode readability
+      default:    ['#5BA8FF', '#91D44B', '#FFB830', '#C97ED8', '#2DD4BF', '#FF6060'],
+      warm:       ['#FF6060', '#FF8C42', '#FFB830', '#FFD966', '#FFE9A0', '#FFCBA0'],
+      cool:       ['#5BA8FF', '#44CFEA', '#2DD4BF', '#6EE7B7', '#A5F3D0', '#BAE6FF'],
+      monochrome: ['#9CA3AF', '#6B7280', '#4B5563', '#D1D5DB', '#E5E7EB', '#F3F4F6'],
+      colorblind: ['#0099CC', '#44BBEE', '#00AA88', '#EE8833', '#DD3311', '#EE3388']
     };
 
     this.settings.colorScheme = scheme;
@@ -992,7 +995,8 @@ export class Timeline {
     const layer = {
       id: this.generateId(),
       name: name || `Analysis ${this.analysisLayers.length + 1}`,
-      visible: true
+      visible: true,
+      opacity: 0.35  // Same default as the initial layer
     };
     this.analysisLayers.push(layer);
     return layer;

@@ -219,50 +219,15 @@ body {
   display: block;
 }
 
-/* Waveform container */
+/* Waveform container — hidden. The waveform is now drawn directly
+   on the timeline canvas as an overlay inside the bubbles. */
 .waveform-container {
-  position: relative;
-  height: 80px;
-  background: var(--bg-secondary);
-  border-top: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
+  display: none;
 }
 
-#waveform-canvas {
-  width: 100%;
-  height: 100%;
-}
-
-.playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--playhead-color);
-  pointer-events: none;
-  box-shadow: 0 0 8px var(--playhead-color);
-  z-index: 10;
-}
-
-.playhead::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -5px;
-  width: 12px;
-  height: 12px;
-  background: var(--playhead-color);
-  border-radius: 50%;
-  transform: translateY(-50%);
-}
-
-/* Time ruler */
+/* Time ruler — hidden (time labels are drawn by the timeline canvas itself). */
 .time-ruler {
-  height: 24px;
-  background: var(--bg-tertiary);
-  border-bottom: 1px solid var(--border-color);
-  position: relative;
-  overflow: hidden;
+  display: none;
 }
 
 /* Playback controls */
@@ -838,8 +803,7 @@ body {
 
 .layer-item {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;   /* two rows: top (name/radio) + bottom (opacity slider) */
   padding: 12px;
   background: var(--bg-surface);
   border-radius: 6px;
@@ -851,11 +815,19 @@ body {
   background: rgba(79, 70, 229, 0.1);
 }
 
-.layer-item input[type="radio"] {
-  cursor: pointer;
+/* Top row: radio, name input, delete button */
+.layer-row-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
-.layer-item input[type="text"] {
+.layer-row-top input[type="radio"] {
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.layer-row-top input[type="text"] {
   flex: 1;
   padding: 6px 10px;
   background: var(--bg-secondary);
@@ -865,7 +837,7 @@ body {
   font-size: 14px;
 }
 
-.layer-item input[type="text"]:focus {
+.layer-row-top input[type="text"]:focus {
   outline: none;
   border-color: var(--accent-primary);
 }
@@ -878,11 +850,57 @@ body {
   padding: 4px;
   border-radius: 4px;
   transition: all 0.15s ease;
+  flex-shrink: 0;
 }
 
 .layer-item .btn-delete-layer:hover {
   background: var(--danger);
   color: white;
+}
+
+/* Opacity slider row */
+.layer-row-opacity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
+
+.layer-opacity-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 48px;
+  flex-shrink: 0;
+}
+
+.layer-opacity-slider {
+  flex: 1;
+  height: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--bg-tertiary);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.layer-opacity-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--accent-primary);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.layer-opacity-value {
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 34px;
+  text-align: right;
+  flex-shrink: 0;
+  font-family: 'SF Mono', 'Menlo', monospace;
 }
 
 .modal-description {

@@ -59,15 +59,20 @@ These are features the user has asked for. They will be coded in a future sessio
 - **Why:** The existing "marker" feature already covers this use case. Removing it simplifies the UI.
 - **Files to touch:** `index.html` (remove button + modal), `renderer.js` (remove emoji methods), `TimelineRenderer.js` (remove emoji rendering), `Timeline.js` (remove emoji data).
 
-### Fix: Layers panel — toggle visibility and instant timeline preview
-- **What it does (part 1 — toggle):** The Layers modal should have a toggle switch next to each layer so you can show or hide individual layers on the timeline.
-- **What it does (part 2 — instant preview):** When you add a new layer in the Layers modal, it should immediately appear in the timeline view without having to close the modal first.
-- **Files to touch:** `renderer.js` (populateLayersList, addNewLayer), `Timeline.js` (layer visibility logic), `TimelineRenderer.js` (filter bubbles by layer visibility).
+### Fix: Layers panel — per-layer opacity slider + instant timeline preview **PENDING REVIEW**
+- **What was changed:**
+  - `Timeline.js` — each layer now stores an `opacity` value (default 35%)
+  - `TimelineRenderer.js` — bubble fill opacity now reads from the active layer's opacity instead of being hardcoded
+  - `renderer.js` — Layers modal now shows an opacity slider under each layer; dragging it updates the timeline canvas in real time
+  - `renderer.js` — adding a new layer now immediately refreshes the timeline canvas
+  - `styles/main.css` — styled the new opacity slider row
 
-### Visual: Dark mode readability — bubble borders, text, and contrast
-- **The problem:** Dark-colored bubbles (e.g. teal, navy) on the dark background (#1a1a2e) are nearly invisible. Bubble borders use a *darkened* version of the fill color, which makes them even harder to see. Text inside bubbles is barely readable.
-- **Approach TBD** — see ideas listed in the session notes / user decision.
-- **Files to touch:** `TimelineRenderer.js` (bubble rendering, border color, text color).
+### Visual: Dark mode readability — bubble borders, text, and contrast **PENDING REVIEW**
+- **What was changed:**
+  - `TimelineRenderer.js` — bubble borders are now always bright white (`rgba(255,255,255,0.55)`) instead of a darkened version of the fill color
+  - `TimelineRenderer.js` — bubble text is now always white with a dark shadow halo so it's readable over any fill color
+  - `Timeline.js` — default and scheme colors updated to brighter, more saturated values that pop off the dark background
+  - `renderer.js` — color picker palette updated to remove very dark swatches and replace with brighter alternatives
 
 ### Feature: Hashtag and [[bracket]] annotation search with visual highlighting
 - **What it does:**

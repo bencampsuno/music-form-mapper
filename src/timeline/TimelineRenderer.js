@@ -819,16 +819,19 @@ export class TimelineRenderer {
 
     this.ctx.closePath();
 
-    // Fill at reduced opacity so the waveform underneath shows through clearly.
-    // 0.28 is transparent enough to see the waveform bars while still giving
-    // the bubble enough colour to be readable.
-    this.ctx.globalAlpha = 0.28;
+    // Fill at the opacity set on the current analysis layer.
+    // Bright-white borders are drawn after so they stay fully visible
+    // regardless of how transparent the fill is.
+    const activeLayer = this.timeline.analysisLayers.find(l => l.id === this.timeline.currentLayerId);
+    const fillOpacity = activeLayer ? (activeLayer.opacity ?? 0.35) : 0.35;
+    this.ctx.globalAlpha = fillOpacity;
     this.ctx.fill();
     this.ctx.globalAlpha = 1.0; // Reset before drawing border and text
 
-    // Draw border
-    this.ctx.strokeStyle = this.darkenColor(bubble.color, 30);
-    this.ctx.lineWidth = 1;
+    // Draw border — always bright white so it reads clearly on the dark background.
+    // (Previously it darkened the fill colour, which made it nearly invisible.)
+    this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    this.ctx.lineWidth = 1.5;
     this.ctx.stroke();
 
     // Draw selection/hover border
@@ -862,7 +865,14 @@ export class TimelineRenderer {
 
       // Don't render text if bubble is too tiny to show anything
       if (maxWidth > 6) {
-        this.ctx.fillStyle = this.getContrastColor(bubble.color);
+        // Always white text with a dark halo behind it.
+        // The bubble fill is semi-transparent so the effective background
+        // is always dark — getContrastColor() can't detect that correctly,
+        // so we skip it and always go white.
+        this.ctx.fillStyle = '#ffffff';
+        this.ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        this.ctx.shadowBlur = 4;
+
         this.ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
@@ -895,6 +905,10 @@ export class TimelineRenderer {
             this.ctx.fillText(ellipsis, x + width / 2, labelY);
           }
         }
+
+        // Reset shadow so it doesn't bleed into timepoints, markers, etc.
+        this.ctx.shadowBlur = 0;
+        this.ctx.shadowColor = 'transparent';
       }
     }
   }

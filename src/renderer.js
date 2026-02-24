@@ -22,12 +22,13 @@ class App {
     this.zoom = 1;
     this.isModified = false;
 
-    // Color palette for color picker
+    // Color palette for color picker — all bright/saturated so they
+    // stand out clearly on the dark background
     this.colorPalette = [
-      '#4A90D9', '#5C6BC0', '#7E57C2', '#AB47BC', '#EC407A', '#EF5350',
-      '#FF7043', '#FFA726', '#FFCA28', '#FFEE58', '#D4E157', '#9CCC65',
-      '#66BB6A', '#26A69A', '#26C6DA', '#29B6F6', '#42A5F5', '#78909C',
-      '#8D6E63', '#BDBDBD', '#607D8B', '#455A64', '#37474F', '#263238'
+      '#5BA8FF', '#5C6BC0', '#7E57C2', '#AB47BC', '#EC407A', '#FF6060',
+      '#FF7043', '#FFA726', '#FFCA28', '#FFEE58', '#D4E157', '#91D44B',
+      '#66BB6A', '#2DD4BF', '#26C6DA', '#29B6F6', '#42A5F5', '#80DEEA',
+      '#FFAB91', '#BDBDBD', '#80CBC4', '#FF8A65', '#CE93D8', '#90CAF9'
     ];
 
     // Initialize when DOM is ready
@@ -1239,18 +1240,29 @@ class App {
 
     for (const layer of this.timeline.analysisLayers) {
       const isActive = layer.id === this.timeline.currentLayerId;
+      // Opacity stored 0–1 in the data; display as a 5–95% integer for the slider
+      const opacityPct = Math.round((layer.opacity ?? 0.35) * 100);
+
       const item = document.createElement('div');
       item.className = `layer-item ${isActive ? 'active' : ''}`;
       item.innerHTML = `
-        <input type="radio" name="layer" value="${layer.id}" ${isActive ? 'checked' : ''}>
-        <input type="text" value="${layer.name}" data-layer-id="${layer.id}">
-        ${this.timeline.analysisLayers.length > 1 ? `
-          <button class="btn-delete-layer" data-layer-id="${layer.id}" title="Delete layer">
-            <svg viewBox="0 0 24 24" width="16" height="16">
-              <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
-            </svg>
-          </button>
-        ` : ''}
+        <div class="layer-row-top">
+          <input type="radio" name="layer" value="${layer.id}" ${isActive ? 'checked' : ''}>
+          <input type="text" value="${layer.name}" data-layer-id="${layer.id}">
+          ${this.timeline.analysisLayers.length > 1 ? `
+            <button class="btn-delete-layer" data-layer-id="${layer.id}" title="Delete layer">
+              <svg viewBox="0 0 24 24" width="16" height="16">
+                <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+              </svg>
+            </button>
+          ` : ''}
+        </div>
+        <div class="layer-row-opacity">
+          <label class="layer-opacity-label">Opacity</label>
+          <input type="range" class="layer-opacity-slider" min="5" max="95"
+                 value="${opacityPct}" data-layer-id="${layer.id}">
+          <span class="layer-opacity-value">${opacityPct}%</span>
+        </div>
       `;
 
       // Radio button to switch layer
@@ -1258,6 +1270,7 @@ class App {
       radio.addEventListener('change', (e) => {
         this.timeline.switchToLayer(e.target.value);
         this.populateLayersList();
+        this.timelineRenderer.render(); // Refresh opacity immediately when switching
       });
 
       // Name input
@@ -1266,6 +1279,19 @@ class App {
         const layerToUpdate = this.timeline.analysisLayers.find(l => l.id === e.target.dataset.layerId);
         if (layerToUpdate) {
           layerToUpdate.name = e.target.value;
+        }
+      });
+
+      // Opacity slider — live preview while dragging
+      const opacitySlider = item.querySelector('.layer-opacity-slider');
+      const opacityValueEl = item.querySelector('.layer-opacity-value');
+      opacitySlider.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        const layerToUpdate = this.timeline.analysisLayers.find(l => l.id === e.target.dataset.layerId);
+        if (layerToUpdate) {
+          layerToUpdate.opacity = pct / 100;
+          opacityValueEl.textContent = `${pct}%`;
+          this.timelineRenderer.render(); // Live update on the canvas
         }
       });
 
@@ -1289,6 +1315,7 @@ class App {
     const layer = this.timeline.addAnalysisLayer();
     this.timeline.switchToLayer(layer.id);
     this.populateLayersList();
+    this.timelineRenderer.render(); // Show the new layer immediately on the canvas
   }
 
   /**
