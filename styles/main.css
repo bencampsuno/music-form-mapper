@@ -556,6 +556,31 @@ body {
   box-shadow: 0 0 0 2px var(--accent-primary);
 }
 
+/* Emoji picker grid */
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  padding: 16px;
+}
+
+.emoji-btn {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 20px;
+  line-height: 1;
+  padding: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  text-align: center;
+}
+
+.emoji-btn:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--border-light);
+}
+
 /* Form elements */
 .form-group {
   margin-bottom: 16px;

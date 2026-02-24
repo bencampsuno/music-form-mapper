@@ -28,7 +28,11 @@ export class Timeline {
     this.selectedBubbles = new Set();
     this.selectedTimepoint = null;
     this.selectedMarker = null;
+    this.selectedEmoji = null;
     this.onChange = null;
+
+    // Emoji markers — small emoji placed at specific moments inside bubbles
+    this.emojis = [];
 
     // Multiple analysis layers support
     this.analysisLayers = [{ id: 'default', name: 'Analysis 1', visible: true }];
@@ -47,7 +51,8 @@ export class Timeline {
     const state = {
       timepoints: JSON.parse(JSON.stringify(this.timepoints)),
       bubbles: JSON.parse(JSON.stringify(this.bubbles)),
-      markers: JSON.parse(JSON.stringify(this.markers))
+      markers: JSON.parse(JSON.stringify(this.markers)),
+      emojis: JSON.parse(JSON.stringify(this.emojis || []))
     };
     this.undoStack.push(state);
     if (this.undoStack.length > this.maxUndoSteps) {
@@ -76,6 +81,7 @@ export class Timeline {
     this.timepoints = prevState.timepoints;
     this.bubbles = prevState.bubbles;
     this.markers = prevState.markers;
+    this.emojis = prevState.emojis || [];
 
     this.clearSelection();
     this.notifyChange();
@@ -101,6 +107,7 @@ export class Timeline {
     this.timepoints = redoState.timepoints;
     this.bubbles = redoState.bubbles;
     this.markers = redoState.markers;
+    this.emojis = redoState.emojis || [];
 
     this.clearSelection();
     this.notifyChange();
@@ -288,37 +295,68 @@ export class Timeline {
   }
 
   /**
-   * Delete a timepoint
+   * Delete a timepoint and merge all adjacent bubbles at every level.
+   * (Fixed to handle multiple levels — old version only merged one pair.)
    */
   deleteTimepoint(id) {
     const index = this.timepoints.findIndex(tp => tp.id === id);
     if (index === -1) return false;
 
-    const timepoint = this.timepoints[index];
-
-    // Don't delete first or last timepoint
+    // Don't delete first or last timepoint (they're the audio boundaries)
     if (index === 0 || index === this.timepoints.length - 1) {
       return false;
     }
 
     this.saveState();
 
-    // Find bubbles that use this timepoint
-    const leftBubble = this.bubbles.find(b => b.endTimepointId === id);
-    const rightBubble = this.bubbles.find(b => b.startTimepointId === id);
+    // Find ALL bubbles ending here and ALL bubbles starting here
+    const endingHere = this.bubbles.filter(b => b.endTimepointId === id);
+    const startingHere = this.bubbles.filter(b => b.startTimepointId === id);
 
-    if (leftBubble && rightBubble) {
-      // Merge bubbles
-      leftBubble.endTimepointId = rightBubble.endTimepointId;
-
-      // Remove right bubble
-      const rightIndex = this.bubbles.indexOf(rightBubble);
-      this.bubbles.splice(rightIndex, 1);
+    // For each level: extend the left bubble to cover the right bubble, then remove the right
+    for (const leftBubble of endingHere) {
+      const rightBubble = startingHere.find(b => b.level === leftBubble.level);
+      if (rightBubble) {
+        leftBubble.endTimepointId = rightBubble.endTimepointId;
+        const ri = this.bubbles.indexOf(rightBubble);
+        this.bubbles.splice(ri, 1);
+      }
     }
 
-    // Remove the timepoint
+    // Remove the timepoint itself
     this.timepoints.splice(index, 1);
     this.notifyChange();
+    return true;
+  }
+
+  /**
+   * Delete a bubble by merging it into an adjacent neighbor at the same level.
+   * If no neighbor exists (standalone group bubble), just removes it.
+   */
+  deleteBubble(id) {
+    const bubble = this.getBubble(id);
+    if (!bubble) return false;
+
+    // Look for an adjacent bubble at the same level
+    const leftNeighbor = this.bubbles.find(b =>
+      b.id !== id && b.level === bubble.level && b.endTimepointId === bubble.startTimepointId
+    );
+    const rightNeighbor = this.bubbles.find(b =>
+      b.id !== id && b.level === bubble.level && b.startTimepointId === bubble.endTimepointId
+    );
+
+    if (leftNeighbor) {
+      // Extend the left neighbor to cover this bubble's space
+      leftNeighbor.endTimepointId = bubble.endTimepointId;
+    } else if (rightNeighbor) {
+      // Extend the right neighbor backward to cover this bubble's space
+      rightNeighbor.startTimepointId = bubble.startTimepointId;
+    }
+    // If no neighbors: it's a standalone group bubble — just remove it
+
+    const idx = this.bubbles.findIndex(b => b.id === id);
+    if (idx !== -1) this.bubbles.splice(idx, 1);
+
     return true;
   }
 
@@ -337,26 +375,80 @@ export class Timeline {
   }
 
   /**
-   * Delete selected bubbles
+   * Add an emoji marker at a specific time.
+   * Emojis appear inside the bubble at that time, above the text label.
+   * @param {number} time - Time in seconds
+   * @param {string} emojiChar - The emoji character (e.g. "🎵")
+   */
+  addEmoji(time, emojiChar) {
+    this.saveState();
+    const em = {
+      id: this.generateId(),
+      time: Math.max(0, Math.min(this.audioDuration, time)),
+      emoji: emojiChar
+    };
+    this.emojis.push(em);
+    this.emojis.sort((a, b) => a.time - b.time);
+    this.notifyChange();
+    return em;
+  }
+
+  /**
+   * Delete an emoji marker by ID
+   */
+  deleteEmoji(id) {
+    const index = this.emojis.findIndex(e => e.id === id);
+    if (index !== -1) {
+      this.saveState();
+      this.emojis.splice(index, 1);
+      this.notifyChange();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Select an emoji (clears all other selections first)
+   */
+  selectEmoji(id) {
+    this.clearSelection();
+    this.selectedEmoji = id;
+    this.notifyChange();
+  }
+
+  /**
+   * Delete whatever is currently selected:
+   * timepoint, marker, emoji, or one/more bubbles.
    */
   deleteSelected() {
     if (this.selectedTimepoint) {
-      this.deleteTimepoint(this.selectedTimepoint);
+      const tp = this.selectedTimepoint;
       this.selectedTimepoint = null;
-      return true;
+      return this.deleteTimepoint(tp);
     }
 
     if (this.selectedMarker) {
-      this.deleteMarker(this.selectedMarker);
+      const m = this.selectedMarker;
       this.selectedMarker = null;
-      return true;
+      return this.deleteMarker(m);
     }
 
-    // Can't really delete bubbles without deleting timepoints
-    // Instead, we could merge adjacent bubbles by removing their shared timepoint
+    if (this.selectedEmoji) {
+      const em = this.selectedEmoji;
+      this.selectedEmoji = null;
+      return this.deleteEmoji(em);
+    }
+
     if (this.selectedBubbles.size > 0) {
-      // For now, just clear selection
-      this.clearSelection();
+      // Save state once for the whole batch delete
+      this.saveState();
+      const ids = Array.from(this.selectedBubbles);
+      this.selectedBubbles.clear();
+      for (const id of ids) {
+        this.deleteBubble(id);
+      }
+      this.notifyChange();
+      return true;
     }
 
     return false;
@@ -466,6 +558,7 @@ export class Timeline {
     this.selectedBubbles.clear();
     this.selectedTimepoint = null;
     this.selectedMarker = null;
+    this.selectedEmoji = null;
     this.notifyChange();
   }
 
@@ -785,6 +878,7 @@ export class Timeline {
       timepoints: this.timepoints.map(tp => ({ ...tp })),
       bubbles: this.bubbles.map(b => ({ ...b })),
       markers: this.markers.map(m => ({ ...m })),
+      emojis: (this.emojis || []).map(e => ({ ...e })),
       analysisLayers: this.analysisLayers,
       currentLayerId: this.currentLayerId
     };
@@ -815,6 +909,7 @@ export class Timeline {
     this.timepoints = data.timepoints || [];
     this.bubbles = data.bubbles || [];
     this.markers = data.markers || [];
+    this.emojis = data.emojis || [];
 
     // Load analysis layers
     if (data.analysisLayers) {
@@ -836,6 +931,7 @@ export class Timeline {
     this.timepoints = [];
     this.bubbles = [];
     this.markers = [];
+    this.emojis = [];
     this.clearSelection();
     this.notifyChange();
   }

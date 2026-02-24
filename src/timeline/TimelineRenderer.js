@@ -47,6 +47,16 @@ export class TimelineRenderer {
     // Playhead dragging state
     this.draggingPlayhead = false;
 
+    // Waveform overlay data (raw samples stored here so it can be redrawn at full zoom resolution)
+    this.waveformSamples = null;
+    this.waveformDuration = 0;
+    this._cachedWaveformPeaks = null;  // peaks recomputed when zoom/canvas size changes
+    this._cachedWaveformKey = null;    // used to detect when cache is stale
+
+    // Callback: called with no args, returns true if audio is currently playing.
+    // Set by renderer.js so we can avoid seeking while audio plays.
+    this.getIsPlaying = null;
+
     // Bind resize handler
     this.resizeObserver = new ResizeObserver(() => {
       if (this.initialized) {
@@ -247,6 +257,14 @@ export class TimelineRenderer {
       return;
     }
 
+    // Check for emoji click (before bubbles — emojis are small targets)
+    const emojiHit = this.getEmojiAtPosition(pos.x, pos.y);
+    if (emojiHit) {
+      this.timeline.selectEmoji(emojiHit.id);
+      this.render();
+      return;
+    }
+
     // Check for bubble click
     const bubble = this.getBubbleAtPosition(pos.x, pos.y);
     if (bubble) {
@@ -260,10 +278,13 @@ export class TimelineRenderer {
         this.onBubbleClick(bubble);
       }
     } else if (this.isOnTimelineArea(pos.x, pos.y)) {
-      // Click on timeline baseline area → seek to that time
-      const time = this.getTimeFromX(pos.x);
-      if (this.onSeek) {
-        this.onSeek(time);
+      // Click on timeline baseline area → seek to that time, but ONLY when paused
+      const isPlaying = this.getIsPlaying ? this.getIsPlaying() : false;
+      if (!isPlaying) {
+        const time = this.getTimeFromX(pos.x);
+        if (this.onSeek) {
+          this.onSeek(time);
+        }
       }
     } else {
       // Start drag-select on empty space above timeline
@@ -543,6 +564,9 @@ export class TimelineRenderer {
     this.ctx.scale(dpr, dpr);
 
     this.initialized = true;
+    // Canvas size changed → waveform peaks must be recomputed at new resolution
+    this._cachedWaveformPeaks = null;
+    this._cachedWaveformKey = null;
     this.render();
   }
 
@@ -595,6 +619,61 @@ export class TimelineRenderer {
   }
 
   /**
+   * Store the raw audio samples so the waveform can be drawn inside the timeline
+   * at the correct zoom resolution.
+   * @param {Float32Array} samples - Raw audio samples
+   * @param {number} duration - Audio duration in seconds
+   */
+  setWaveformData(samples, duration) {
+    this.waveformSamples = samples;
+    this.waveformDuration = duration;
+    this._cachedWaveformPeaks = null; // Force recompute
+    this._cachedWaveformKey = null;
+    this.render();
+  }
+
+  /**
+   * Compute one min/max peak per CSS pixel across the full timeline canvas width.
+   * Results are cached by canvas width (which changes with zoom) so we only
+   * recompute when the canvas is resized.
+   */
+  _computeWaveformPeaks() {
+    if (!this.waveformSamples || !this.waveformDuration) {
+      this._cachedWaveformPeaks = null;
+      return;
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    const cssWidth = this.canvas.width / dpr;
+    const availableWidth = Math.ceil(cssWidth - this.padding.left - this.padding.right);
+    const samples = this.waveformSamples;
+    const peaks = new Array(availableWidth);
+
+    for (let i = 0; i < availableWidth; i++) {
+      // Map this pixel to a time range
+      const t1 = (i / availableWidth) * this.waveformDuration;
+      const t2 = ((i + 1) / availableWidth) * this.waveformDuration;
+
+      // Map times to sample indices
+      const s1 = Math.floor((t1 / this.waveformDuration) * samples.length);
+      const s2 = Math.min(
+        Math.ceil((t2 / this.waveformDuration) * samples.length),
+        samples.length
+      );
+
+      let min = 0, max = 0;
+      for (let j = s1; j < s2; j++) {
+        if (samples[j] < min) min = samples[j];
+        if (samples[j] > max) max = samples[j];
+      }
+      peaks[i] = { min, max };
+    }
+
+    this._cachedWaveformPeaks = peaks;
+    this._cachedWaveformKey = cssWidth;
+  }
+
+  /**
    * Set zoom level
    */
   setZoom(zoom) {
@@ -629,8 +708,14 @@ export class TimelineRenderer {
     // Draw timeline line
     this.renderTimelineLine();
 
-    // Draw bubbles
+    // Draw waveform BEHIND bubbles so it shows through them
+    this.renderWaveformOverlay();
+
+    // Draw bubbles (semi-transparent, so waveform shows through)
     this.renderBubbles();
+
+    // Draw emoji markers on top of bubbles
+    this.renderEmojis();
 
     // Draw timepoints
     this.renderTimepoints();
@@ -733,7 +818,11 @@ export class TimelineRenderer {
     this.ctx.lineTo(x + width, baseY);  // Bottom-right
 
     this.ctx.closePath();
+
+    // Fill at reduced opacity so the waveform underneath shows through
+    this.ctx.globalAlpha = 0.42;
     this.ctx.fill();
+    this.ctx.globalAlpha = 1.0; // Reset before drawing border and text
 
     // Draw border
     this.ctx.strokeStyle = this.darkenColor(bubble.color, 30);
@@ -1021,6 +1110,130 @@ export class TimelineRenderer {
     const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
     return luminance > 0.5 ? '#000000' : '#ffffff';
+  }
+
+  /**
+   * Draw the audio waveform behind the lowest layer of bubbles.
+   * Uses cached peaks (recomputed automatically when zoom changes) so it
+   * shows more detail as you zoom in.
+   */
+  renderWaveformOverlay() {
+    if (!this.waveformSamples || !this.waveformDuration) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const cssWidth = this.canvas.width / dpr;
+
+    // Recompute peaks if the canvas size changed (e.g. after a zoom)
+    if (this._cachedWaveformKey !== cssWidth || !this._cachedWaveformPeaks) {
+      this._computeWaveformPeaks();
+    }
+
+    const peaks = this._cachedWaveformPeaks;
+    if (!peaks || peaks.length === 0) return;
+
+    const lineY = this.getTimelineLineY();
+    // Position the waveform in the middle of the level-1 bubble band
+    const centerY = lineY - (this.levelHeight * 0.5) - 10;
+    // Amplitude: fills about 70% of the level-1 bubble height
+    const amplitude = this.levelHeight * 0.35;
+
+    // Current-time pixel position (used to split played vs unplayed colour)
+    const currentTimePx = this.getXFromTime(this.currentTime) - this.padding.left;
+
+    for (let i = 0; i < peaks.length; i++) {
+      const peak = peaks[i];
+      const isPlayed = i < currentTimePx;
+
+      const minY = centerY + peak.min * amplitude;
+      const maxY = centerY + peak.max * amplitude;
+      const barH = Math.max(1, maxY - minY);
+
+      // Played portion is brighter; unplayed is dimmer — both semi-transparent
+      this.ctx.fillStyle = isPlayed
+        ? 'rgba(200, 170, 255, 0.70)'   // brighter purple for played
+        : 'rgba(110, 90, 200, 0.38)';   // muted purple for unplayed
+
+      this.ctx.fillRect(this.padding.left + i, minY, 1, barH);
+    }
+  }
+
+  /**
+   * Draw all emoji markers on top of the bubbles they belong to.
+   * Each emoji appears above the text label, at the emoji's time position.
+   */
+  renderEmojis() {
+    if (!this.timeline.emojis || this.timeline.emojis.length === 0) return;
+
+    for (const em of this.timeline.emojis) {
+      const bubble = this.getLowestLevelBubbleAtTime(em.time);
+      if (!bubble) continue;
+
+      const bounds = this.getBubbleBounds(bubble);
+      if (!bounds) continue;
+
+      const x = this.getXFromTime(em.time);
+      // Position: above the label text (which sits near the top of the bubble arc)
+      const curveRadius = Math.min(bounds.width / 2, bounds.height * 0.8);
+      const labelY = bounds.y + Math.min(curveRadius, bounds.height * 0.4);
+      const emojiY = labelY - 18; // 18px above the label
+
+      // Draw the emoji
+      this.ctx.font = '15px serif';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.fillStyle = 'white'; // fallback colour (emoji ignores fill in most engines)
+      this.ctx.fillText(em.emoji, x, emojiY);
+
+      // If selected, draw a highlight box around it
+      if (this.timeline.selectedEmoji === em.id) {
+        this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.setLineDash([3, 3]);
+        this.ctx.strokeRect(x - 11, emojiY - 11, 22, 22);
+        this.ctx.setLineDash([]);
+      }
+    }
+  }
+
+  /**
+   * Find the lowest-level (level 1) bubble whose time range contains the given time.
+   * Used for positioning emoji markers.
+   */
+  getLowestLevelBubbleAtTime(time) {
+    const containing = this.timeline.bubbles.filter(b => {
+      const startTp = this.timeline.timepoints.find(tp => tp.id === b.startTimepointId);
+      const endTp   = this.timeline.timepoints.find(tp => tp.id === b.endTimepointId);
+      return startTp && endTp && time >= startTp.time && time < endTp.time;
+    });
+    if (!containing.length) return null;
+    // Return the one with the smallest level number (lowest in the stack = level 1)
+    return containing.sort((a, b) => a.level - b.level)[0];
+  }
+
+  /**
+   * Check if an x,y position is on top of a rendered emoji.
+   * Returns the emoji object or null.
+   */
+  getEmojiAtPosition(x, y) {
+    if (!this.timeline.emojis) return null;
+
+    for (const em of this.timeline.emojis) {
+      const bubble = this.getLowestLevelBubbleAtTime(em.time);
+      if (!bubble) continue;
+      const bounds = this.getBubbleBounds(bubble);
+      if (!bounds) continue;
+
+      const ex = this.getXFromTime(em.time);
+      const curveRadius = Math.min(bounds.width / 2, bounds.height * 0.8);
+      const labelY = bounds.y + Math.min(curveRadius, bounds.height * 0.4);
+      const ey = labelY - 18;
+
+      // 14px hit radius around the emoji centre
+      if (Math.abs(x - ex) < 14 && Math.abs(y - ey) < 14) {
+        return em;
+      }
+    }
+    return null;
   }
 
   /**

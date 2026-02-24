@@ -75,6 +75,7 @@ class App {
       btnGroup: document.getElementById('btn-group'),
       btnColor: document.getElementById('btn-color'),
       btnProps: document.getElementById('btn-props'),
+      btnEmoji: document.getElementById('btn-emoji'),
       btnZoomIn: document.getElementById('btn-zoom-in'),
       btnZoomOut: document.getElementById('btn-zoom-out'),
       btnFit: document.getElementById('btn-fit'),
@@ -120,7 +121,12 @@ class App {
       labelModalClose: document.getElementById('label-modal-close'),
       labelInput: document.getElementById('label-input'),
       labelCancel: document.getElementById('label-cancel'),
-      labelSave: document.getElementById('label-save')
+      labelSave: document.getElementById('label-save'),
+
+      // Emoji picker modal
+      emojiModal: document.getElementById('emoji-modal'),
+      emojiModalClose: document.getElementById('emoji-modal-close'),
+      emojiGrid: document.getElementById('emoji-grid')
     };
 
     // Verify critical elements exist
@@ -199,9 +205,16 @@ class App {
     };
 
     // Timeline renderer seek (click on timeline area or drag playhead)
+    // Only seek when audio is NOT playing — clicking while playing should do nothing
     this.timelineRenderer.onSeek = (time) => {
-      this.audioEngine.seek(time);
+      if (!this.audioEngine.isPlaying) {
+        this.audioEngine.seek(time);
+      }
     };
+
+    // Give the timeline renderer a way to check if audio is playing
+    // (used to block timeline-area clicks during playback)
+    this.timelineRenderer.getIsPlaying = () => this.audioEngine.isPlaying;
 
     // Timeline renderer bubble click (seek to bubble start when not playing)
     this.timelineRenderer.onBubbleClick = (bubble) => {
@@ -244,17 +257,21 @@ class App {
       this.audioEngine.setVolume(e.target.value / 100);
     });
 
-    // Progress bar
+    // Progress bar — only seek when NOT playing
     this.elements.progressBar.addEventListener('click', (e) => {
-      const rect = this.elements.progressBar.getBoundingClientRect();
-      const percent = (e.clientX - rect.left) / rect.width;
-      this.audioEngine.seek(percent * this.audioEngine.getDuration());
+      if (!this.audioEngine.isPlaying) {
+        const rect = this.elements.progressBar.getBoundingClientRect();
+        const percent = (e.clientX - rect.left) / rect.width;
+        this.audioEngine.seek(percent * this.audioEngine.getDuration());
+      }
     });
 
-    // Waveform click to seek
+    // Waveform canvas click to seek — only when NOT playing
     this.elements.waveformCanvas.addEventListener('click', (e) => {
-      const time = this.waveformRenderer.getTimeFromX(e.offsetX);
-      this.audioEngine.seek(time);
+      if (!this.audioEngine.isPlaying) {
+        const time = this.waveformRenderer.getTimeFromX(e.offsetX);
+        this.audioEngine.seek(time);
+      }
     });
 
     // Toolbar buttons
@@ -264,6 +281,7 @@ class App {
     this.elements.btnGroup.addEventListener('click', () => this.groupSelected());
     this.elements.btnColor.addEventListener('click', () => this.showColorModal());
     this.elements.btnProps.addEventListener('click', () => this.showPropertiesModal());
+    this.elements.btnEmoji.addEventListener('click', () => this.showEmojiModal());
     this.elements.btnZoomIn.addEventListener('click', () => this.zoomIn());
     this.elements.btnZoomOut.addEventListener('click', () => this.zoomOut());
     this.elements.btnFit.addEventListener('click', () => this.fitToWindow());
@@ -320,6 +338,12 @@ class App {
       if (e.key === 'Escape') this.hideLabelModal();
     });
 
+    // Emoji modal
+    this.elements.emojiModalClose.addEventListener('click', () => this.hideEmojiModal());
+    this.elements.emojiModal.addEventListener('click', (e) => {
+      if (e.target === this.elements.emojiModal) this.hideEmojiModal();
+    });
+
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => this.handleKeydown(e));
   }
@@ -346,6 +370,8 @@ class App {
 
     window.electronAPI.onEditUndo(() => this.undo());
     window.electronAPI.onEditRedo(() => this.redo());
+
+    window.electronAPI.onMenuCopyAudioToProject(() => this.copyAudioToProjectFolder());
   }
 
   /**
@@ -389,6 +415,10 @@ class App {
       case 'm':
       case 'M':
         this.addMarker();
+        break;
+      case 'e':
+      case 'E':
+        this.showEmojiModal();
         break;
       case 'Delete':
       case 'Backspace':
@@ -649,8 +679,10 @@ class App {
       // Update waveform renderer (waveformData may be null if we skipped decode)
       if (waveformData) {
         this.waveformRenderer.setAudioData(waveformData, duration);
+        // Also pass samples to the timeline renderer for the in-timeline waveform overlay
+        this.timelineRenderer.setWaveformData(waveformData, duration);
       } else {
-        // Create placeholder waveform
+        // Create placeholder waveform (no overlay in this case — no real samples)
         this.waveformRenderer.setPlaceholderData(duration);
       }
 
@@ -711,6 +743,10 @@ class App {
               if (audioResult.success) {
                 const waveformData = await this.audioEngine.loadAudio(audioResult.data);
                 this.waveformRenderer.setAudioData(waveformData, this.timeline.audioDuration);
+                // Pass to timeline renderer for waveform overlay
+                if (waveformData) {
+                  this.timelineRenderer.setWaveformData(waveformData, this.timeline.audioDuration);
+                }
                 // Update the audio path to the one that worked
                 this.timeline.audioFile = tryPath;
                 this.fileManager.setAudioFilePath(tryPath);
@@ -1306,6 +1342,125 @@ class App {
       }
     }
     this.hideLabelModal();
+  }
+
+  // ─── Emoji picker ─────────────────────────────────────────────────────────
+
+  // The full list of emojis that appear in the picker
+  get emojiList() {
+    return [
+      '🎵','🎶','🎸','🎹','🎺','🎻','🥁','🎤','🎧','🎼',
+      '❤️','💛','💚','💙','💜','⭐','💫','✨','🔥','💥',
+      '⬆️','⬇️','↗️','↘️','↩️','↪️','🔁','🌊','⚡','💡',
+      '❗','❓','✅','❌','📌','👍','👎','👏','🤔','😮',
+      '1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'
+    ];
+  }
+
+  /**
+   * Build the emoji grid inside the modal (called once on first open)
+   */
+  initEmojiPicker() {
+    if (this._emojiPickerReady) return;
+    this._emojiPickerReady = true;
+
+    const grid = this.elements.emojiGrid;
+    grid.innerHTML = '';
+
+    for (const em of this.emojiList) {
+      const btn = document.createElement('button');
+      btn.className = 'emoji-btn';
+      btn.textContent = em;
+      btn.title = 'Place ' + em + ' at current time';
+      btn.addEventListener('click', () => {
+        this.placeEmoji(em);
+        this.hideEmojiModal();
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  /**
+   * Show the emoji picker modal
+   */
+  showEmojiModal() {
+    if (!this.audioEngine.isLoaded()) return;
+    this.initEmojiPicker();
+    this.elements.emojiModal.style.display = 'flex';
+  }
+
+  /**
+   * Hide the emoji picker modal
+   */
+  hideEmojiModal() {
+    this.elements.emojiModal.style.display = 'none';
+  }
+
+  /**
+   * Place the chosen emoji at the current playback time
+   */
+  placeEmoji(emojiChar) {
+    if (!this.audioEngine.isLoaded()) return;
+    const time = this.audioEngine.getCurrentTime();
+    this.timeline.addEmoji(time, emojiChar);
+  }
+
+  // ─── Copy audio to project folder ─────────────────────────────────────────
+
+  /**
+   * Copy the loaded audio file into the same folder as the saved .atl file.
+   * The original audio file is NOT moved or deleted.
+   *
+   * If no .atl file has been saved yet, we tell the user to save first.
+   * If the audio is already in the project folder, we let them know.
+   */
+  async copyAudioToProjectFolder() {
+    const audioPath = this.fileManager.getAudioFilePath();
+    const atlPath   = this.fileManager.getCurrentFilePath();
+
+    if (!audioPath) {
+      alert('No audio file is loaded.');
+      return;
+    }
+    if (!atlPath) {
+      alert('Please save the timeline first (Cmd+S), then use "Copy Audio to Project Folder" again.');
+      return;
+    }
+
+    try {
+      const atlDir       = await window.electronAPI.pathDirname(atlPath);
+      const audioName    = await window.electronAPI.pathBasename(audioPath);
+      const destPath     = atlDir + '/' + audioName;
+
+      // If the audio is already in the project folder, nothing to do
+      if (audioPath === destPath) {
+        alert('The audio file is already in the project folder.');
+        return;
+      }
+
+      // Check if a file with that name already exists there
+      const alreadyExists = await window.electronAPI.fileExists(destPath);
+      if (alreadyExists) {
+        alert(`A file named "${audioName}" already exists in the project folder.\nNothing was copied.`);
+        return;
+      }
+
+      // Copy the file (original stays in place)
+      const result = await window.electronAPI.copyFile(audioPath, destPath);
+      if (!result.success) throw new Error(result.error);
+
+      // Update the stored audio path so the app finds it going forward
+      this.timeline.audioFile = destPath;
+      this.fileManager.setAudioFilePath(destPath);
+
+      // Save the timeline so it remembers the new relative location
+      await this.saveTimeline();
+
+      alert(`Audio copied to:\n${destPath}\n\nThe original file has NOT been moved.`);
+    } catch (err) {
+      console.error('copyAudioToProjectFolder error:', err);
+      alert(`Could not copy the audio file:\n${err.message}`);
+    }
   }
 
   /**

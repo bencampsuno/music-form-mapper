@@ -4,6 +4,18 @@ const fs = require('fs');
 
 let mainWindow;
 
+/**
+ * Safely send a message to the main window.
+ * Checks that the window exists and hasn't been destroyed first.
+ * This prevents the "Object has been destroyed" crash when clicking
+ * menu items after the window has closed.
+ */
+function sendToWindow(channel) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel);
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -23,6 +35,12 @@ function createWindow() {
 
   // Open DevTools automatically in development
   mainWindow.webContents.openDevTools();
+
+  // When the window closes, clear the reference so sendToWindow()
+  // doesn't try to use a destroyed object.
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
 
   // Build application menu
   const menuTemplate = [
@@ -46,28 +64,33 @@ function createWindow() {
         {
           label: 'Open Audio File...',
           accelerator: 'CmdOrCtrl+O',
-          click: () => mainWindow.webContents.send('menu-open-audio')
+          click: () => sendToWindow('menu-open-audio')
         },
         {
           label: 'Open Timeline...',
           accelerator: 'CmdOrCtrl+Shift+O',
-          click: () => mainWindow.webContents.send('menu-open-timeline')
+          click: () => sendToWindow('menu-open-timeline')
         },
         { type: 'separator' },
         {
           label: 'Save Timeline',
           accelerator: 'CmdOrCtrl+S',
-          click: () => mainWindow.webContents.send('menu-save-timeline')
+          click: () => sendToWindow('menu-save-timeline')
         },
         {
           label: 'Save Timeline As...',
           accelerator: 'CmdOrCtrl+Shift+S',
-          click: () => mainWindow.webContents.send('menu-save-timeline-as')
+          click: () => sendToWindow('menu-save-timeline-as')
         },
         { type: 'separator' },
         {
           label: 'Export as HTML...',
-          click: () => mainWindow.webContents.send('menu-export-html')
+          click: () => sendToWindow('menu-export-html')
+        },
+        { type: 'separator' },
+        {
+          label: 'Copy Audio to Project Folder',
+          click: () => sendToWindow('menu-copy-audio-to-project')
         },
         { type: 'separator' },
         { role: 'close' }
@@ -79,12 +102,12 @@ function createWindow() {
         {
           label: 'Undo',
           accelerator: 'CmdOrCtrl+Z',
-          click: () => mainWindow.webContents.send('edit-undo')
+          click: () => sendToWindow('edit-undo')
         },
         {
           label: 'Redo',
           accelerator: 'CmdOrCtrl+Shift+Z',
-          click: () => mainWindow.webContents.send('edit-redo')
+          click: () => sendToWindow('edit-redo')
         },
         { type: 'separator' },
         { role: 'cut' },
@@ -99,50 +122,50 @@ function createWindow() {
         {
           label: 'Add Timepoint',
           accelerator: 'Enter',
-          click: () => mainWindow.webContents.send('timeline-add-timepoint')
+          click: () => sendToWindow('timeline-add-timepoint')
         },
         {
           label: 'Add Marker',
           accelerator: 'M',
-          click: () => mainWindow.webContents.send('timeline-add-marker')
+          click: () => sendToWindow('timeline-add-marker')
         },
         {
           label: 'Delete Selected',
           accelerator: 'Backspace',
-          click: () => mainWindow.webContents.send('timeline-delete-selected')
+          click: () => sendToWindow('timeline-delete-selected')
         },
         { type: 'separator' },
         {
           label: 'Move Up a Level',
           accelerator: 'CmdOrCtrl+Up',
-          click: () => mainWindow.webContents.send('timeline-move-up')
+          click: () => sendToWindow('timeline-move-up')
         },
         {
           label: 'Move Down a Level',
           accelerator: 'CmdOrCtrl+Down',
-          click: () => mainWindow.webContents.send('timeline-move-down')
+          click: () => sendToWindow('timeline-move-down')
         },
         { type: 'separator' },
         {
           label: 'Group Selected',
           accelerator: 'CmdOrCtrl+G',
-          click: () => mainWindow.webContents.send('timeline-group')
+          click: () => sendToWindow('timeline-group')
         },
         { type: 'separator' },
         {
           label: 'Zoom In',
           accelerator: 'Plus',
-          click: () => mainWindow.webContents.send('timeline-zoom-in')
+          click: () => sendToWindow('timeline-zoom-in')
         },
         {
           label: 'Zoom Out',
           accelerator: '-',
-          click: () => mainWindow.webContents.send('timeline-zoom-out')
+          click: () => sendToWindow('timeline-zoom-out')
         },
         {
           label: 'Fit to Window',
           accelerator: 'CmdOrCtrl+0',
-          click: () => mainWindow.webContents.send('timeline-fit-window')
+          click: () => sendToWindow('timeline-fit-window')
         }
       ]
     },
@@ -257,6 +280,26 @@ ipcMain.handle('fs:readAudioFile', async (event, filePath) => {
   } catch (error) {
     return { success: false, error: error.message };
   }
+});
+
+// Copy a file from src to dest without deleting the original
+ipcMain.handle('fs:copyFile', async (event, src, dest) => {
+  try {
+    await fs.promises.copyFile(src, dest);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get just the filename from a full path (e.g. "/foo/bar/song.mp3" → "song.mp3")
+ipcMain.handle('path:basename', async (event, filePath) => {
+  return path.basename(filePath);
+});
+
+// Get the directory portion of a path (e.g. "/foo/bar/song.mp3" → "/foo/bar")
+ipcMain.handle('path:dirname', async (event, filePath) => {
+  return path.dirname(filePath);
 });
 
 app.whenReady().then(() => {

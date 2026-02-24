@@ -35,7 +35,7 @@ export class AudioEngine {
   /**
    * Load an audio file from an ArrayBuffer
    * @param {ArrayBuffer} arrayBuffer - The audio file data
-   * @returns {Promise<Float32Array>} - The audio samples for waveform rendering
+   * @returns {Promise<Float32Array|null>} - The raw audio samples for waveform rendering, or null on failure
    */
   async loadAudio(arrayBuffer) {
     console.log('AudioEngine.loadAudio called, buffer size:', arrayBuffer?.byteLength);
@@ -46,12 +46,14 @@ export class AudioEngine {
     // Stop any currently playing audio
     this.stop();
 
-    // Create a blob URL from the array buffer
+    // Step 1: Create the Blob for playback FIRST.
+    // The Blob constructor copies the data into its own internal storage,
+    // so after this line, the Blob owns its own copy and arrayBuffer is still valid.
     const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
     this.blobUrl = URL.createObjectURL(blob);
     console.log('Blob URL created:', this.blobUrl);
 
-    // Use HTML5 Audio element to get duration (more reliable)
+    // Step 2: Set up HTML5 Audio element for playback
     const tempAudio = new Audio();
     tempAudio.src = this.blobUrl;
 
@@ -67,14 +69,120 @@ export class AudioEngine {
       };
     });
 
-    // Store the blob URL for playback
+    // Store the audio element for playback
     this.audioElement = tempAudio;
     this.pauseTime = 0;
 
-    // For waveform, we'll decode a small portion or skip heavy decode
-    // Return null for now - we'll generate a simple waveform placeholder
-    console.log('Audio loaded successfully, duration:', this.duration);
-    return null;
+    // Step 3: Try to extract raw PCM samples for the waveform overlay.
+    // We use a pure-JavaScript WAV parser here instead of decodeAudioData().
+    // Reason: decodeAudioData() runs native (C++) code inside Electron's audio
+    // decoder and can cause a hard process crash on certain files — a crash that
+    // bypasses JavaScript try/catch and kills the whole app.
+    //
+    // The WAV parser is 100% JavaScript, so it can never crash the process.
+    // For MP3 / AAC / AIFF and other compressed formats it returns null and the
+    // waveform area will display a placeholder instead.
+    const samples = this.parseWavSamples(arrayBuffer);
+    if (samples) {
+      console.log('WAV samples extracted, length:', samples.length);
+    } else {
+      console.log('Not a WAV file (or unsupported WAV format) — waveform will show a placeholder.');
+    }
+    return samples;
+  }
+
+  /**
+   * Parse a WAV file's raw PCM samples — pure JavaScript, no native decoding.
+   * Returns a Float32Array of mono samples (values between -1 and +1),
+   * or null if the data is not a supported WAV file.
+   *
+   * Supported: PCM 8-bit, 16-bit, 24-bit, 32-bit, and 32-bit float WAV files.
+   * Not supported: compressed WAV variants (GSM, μ-law, etc.) or non-WAV files.
+   *
+   * @param {ArrayBuffer} arrayBuffer
+   * @returns {Float32Array|null}
+   */
+  parseWavSamples(arrayBuffer) {
+    try {
+      const view = new DataView(arrayBuffer);
+
+      // --- Check the RIFF/WAVE header ---
+      const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+      const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+      if (riff !== 'RIFF' || wave !== 'WAVE') return null; // Not a WAV file
+
+      // --- Walk the chunks to find 'fmt ' and 'data' ---
+      let fmtOffset = -1;
+      let dataOffset = -1;
+      let dataSize   = 0;
+      let offset = 12; // Start after the 12-byte RIFF header
+
+      while (offset + 8 <= arrayBuffer.byteLength) {
+        const id   = String.fromCharCode(view.getUint8(offset), view.getUint8(offset+1), view.getUint8(offset+2), view.getUint8(offset+3));
+        const size = view.getUint32(offset + 4, true); // little-endian
+
+        if (id === 'fmt ') {
+          fmtOffset = offset + 8; // payload starts here
+        } else if (id === 'data') {
+          dataOffset = offset + 8;
+          dataSize   = size;
+        }
+
+        offset += 8 + size + (size % 2); // chunks are padded to even byte boundaries
+        if (fmtOffset !== -1 && dataOffset !== -1) break;
+      }
+
+      if (fmtOffset === -1 || dataOffset === -1) return null; // Couldn't find required chunks
+
+      // --- Parse the fmt chunk ---
+      const audioFormat = view.getUint16(fmtOffset,     true); // 1=PCM, 3=IEEE float
+      const numChannels = view.getUint16(fmtOffset + 2, true);
+      // sampleRate     = view.getUint32(fmtOffset + 4, true); // not needed here
+      const bitsPerSample = view.getUint16(fmtOffset + 14, true);
+
+      // Only handle standard PCM (format 1) and 32-bit float (format 3)
+      if (audioFormat !== 1 && audioFormat !== 3) return null;
+
+      const bytesPerSample = bitsPerSample / 8;
+      const totalSamples   = Math.floor(dataSize / (bytesPerSample * numChannels));
+
+      // --- Extract samples (mix down to mono) ---
+      const mono = new Float32Array(totalSamples);
+
+      for (let i = 0; i < totalSamples; i++) {
+        let sum = 0;
+
+        for (let ch = 0; ch < numChannels; ch++) {
+          const bytePos = dataOffset + (i * numChannels + ch) * bytesPerSample;
+
+          if (audioFormat === 3 && bitsPerSample === 32) {
+            // 32-bit float — already in -1..+1 range
+            sum += view.getFloat32(bytePos, true);
+          } else if (bitsPerSample === 8) {
+            // 8-bit unsigned PCM: 0–255, centre at 128
+            sum += (view.getUint8(bytePos) - 128) / 128;
+          } else if (bitsPerSample === 16) {
+            // 16-bit signed PCM
+            sum += view.getInt16(bytePos, true) / 32768;
+          } else if (bitsPerSample === 24) {
+            // 24-bit signed PCM (no native Int24, so read 3 bytes manually)
+            let val = view.getUint8(bytePos) | (view.getUint8(bytePos+1) << 8) | (view.getUint8(bytePos+2) << 16);
+            if (val & 0x800000) val |= 0xFF000000; // sign-extend
+            sum += val / 8388608;
+          } else if (bitsPerSample === 32 && audioFormat === 1) {
+            // 32-bit signed integer PCM
+            sum += view.getInt32(bytePos, true) / 2147483648;
+          }
+        }
+
+        mono[i] = sum / numChannels; // Average the channels to mono
+      }
+
+      return mono;
+    } catch (e) {
+      console.warn('WAV parse error:', e);
+      return null;
+    }
   }
 
   /**

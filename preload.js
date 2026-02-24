@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readAudioFile: (filePath) => ipcRenderer.invoke('fs:readAudioFile', filePath),
   resolvePath: (basePath, relativePath) => ipcRenderer.invoke('fs:resolvePath', basePath, relativePath),
   fileExists: (filePath) => ipcRenderer.invoke('fs:fileExists', filePath),
+  // Copy a file without deleting the original
+  copyFile: (src, dest) => ipcRenderer.invoke('fs:copyFile', src, dest),
+  // Path helpers
+  pathBasename: (filePath) => ipcRenderer.invoke('path:basename', filePath),
+  pathDirname: (filePath) => ipcRenderer.invoke('path:dirname', filePath),
 
   // Menu event listeners
   onMenuOpenAudio: (callback) => ipcRenderer.on('menu-open-audio', callback),
@@ -35,5 +40,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Edit event listeners
   onEditUndo: (callback) => ipcRenderer.on('edit-undo', callback),
-  onEditRedo: (callback) => ipcRenderer.on('edit-redo', callback)
+  onEditRedo: (callback) => ipcRenderer.on('edit-redo', callback),
+
+  // Copy audio to project folder
+  onMenuCopyAudioToProject: (callback) => ipcRenderer.on('menu-copy-audio-to-project', callback)
 });
