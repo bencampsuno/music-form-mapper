@@ -1,0 +1,73 @@
+# Audio Timeliner — Change Log
+
+This file tracks every change that has been attempted or requested.
+Items marked **PENDING REVIEW** have been coded but not yet confirmed working.
+Items marked **DONE** have been confirmed working by the user.
+Items marked **REQUESTED** are planned but not yet coded.
+
+---
+
+## PENDING REVIEW — Coded, not yet confirmed by user
+
+These were all coded during sessions 1 and 2. They need to be tested.
+
+### Bug Fix: Open Audio File crash
+- **What it does:** Opening a file via the File menu used to crash the app.
+- **What was changed:** Fixed how the main process (`main.js`) sends the file data to the window — it was passing the data in the wrong way.
+
+### Bug Fix: Delete demarkations / bubbles / layers
+- **What it does:** The Delete key (and backspace) now correctly removes selected bubbles, timepoints, and markers.
+- **What was changed:** Wired up the delete keyboard shortcut so it calls the right function.
+
+### Bug Fix: Playback not interrupted by timeline clicks
+- **What it does:** Clicking on the timeline while audio is playing used to reset playback. Now, clicks while playing are ignored — only clicks while paused seek to a new position.
+- **What was changed:** Added a check for `isPlaying` before seeking in `TimelineRenderer.js` and `renderer.js`.
+
+### Visual: Bubbles more transparent
+- **What it does:** Bubbles should be semi-transparent so you can see through them.
+- **What was changed:** `TimelineRenderer.js` — bubble fill opacity lowered to `0.28` (was `0.42`).
+
+### Visual: Waveform overlay on timeline canvas (single unified view)
+- **What it does:** The waveform now appears *inside* the bubble area instead of in a separate panel below. There is only one playback head.
+- **What was changed:**
+  - `styles/main.css` — Hid the old separate waveform panel (`.waveform-container`) and time ruler (`.time-ruler`)
+  - `renderer.js` — Removed the code that updated a CSS playhead element (now only the canvas-drawn playhead is used)
+  - `TimelineRenderer.js` — Waveform bars are drawn *behind* the bubbles, anchored to the timeline baseline, growing upward
+  - `AudioEngine.js` — Replaced `decodeAudioData()` (which caused hard crashes) with a pure JavaScript WAV and AIFF parser
+  - `renderer.js` + `TimelineRenderer.js` — Always draw the waveform overlay, even for non-WAV/AIFF files (shows a decorative placeholder shape)
+
+### Visual: Waveform higher resolution on zoom
+- **What it does:** When you zoom in on the timeline, the waveform shows more detail rather than just stretching the same low-resolution version.
+- **What was changed:** `TimelineRenderer.js` — peaks are recomputed at the new canvas resolution every time the zoom level changes.
+
+### Feature: Copy audio to project folder (File menu)
+- **What it does:** A new menu item "Copy Audio to Project Folder" copies the loaded audio file to the same folder as your saved `.atl` timeline file. The original audio is NOT moved.
+- **What was changed:** Added `copyAudioToProjectFolder()` in `renderer.js` and corresponding IPC in `main.js`.
+
+### Feature: Emoji markers ✅ (confirmed visible)
+- **What it does:** A new toolbar button (and the `E` key) opens an emoji picker. Clicking an emoji drops it onto the timeline at the current playback position.
+- **What was changed:** Added emoji picker modal in `index.html`, emoji rendering in `TimelineRenderer.js`, and emoji logic in `renderer.js` and `Timeline.js`.
+
+---
+
+## REQUESTED — Not yet coded
+
+These are features the user has asked for. They will be coded in a future session.
+
+### Feature: Hashtag and [[bracket]] annotation search with visual highlighting
+- **What it does:**
+  - In any bubble's annotation text, you can write `#tag` or `[[tag name]]`
+  - A search panel lets you search across all tags in the current song *or* across your whole library of `.atl` files
+  - Clicking a search result jumps directly to that bubble/annotation and selects it
+  - All bubbles matching the searched tag are temporarily highlighted in a distinct colour
+- **Why it's useful:** Makes it easy to find recurring patterns across a piece of music (e.g. search `#cadence` to jump to every cadence point, or `[[chorus]]` to highlight all chorus sections).
+- **Status:** REQUESTED — not yet started.
+
+---
+
+## Version history
+
+All session-1 and session-2 changes were committed to git on 2026-02-23.
+Commit hash: `70c1238` (approximate — run `git log --oneline` to confirm).
+
+The session-3 waveform overlay fixes (AIFF support, placeholder peaks, always-call setWaveformData) were committed on 2026-02-23.

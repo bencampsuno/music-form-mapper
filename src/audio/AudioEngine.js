@@ -74,19 +74,27 @@ export class AudioEngine {
     this.pauseTime = 0;
 
     // Step 3: Try to extract raw PCM samples for the waveform overlay.
-    // We use a pure-JavaScript WAV parser here instead of decodeAudioData().
+    // We use pure-JavaScript parsers here instead of decodeAudioData().
     // Reason: decodeAudioData() runs native (C++) code inside Electron's audio
     // decoder and can cause a hard process crash on certain files — a crash that
     // bypasses JavaScript try/catch and kills the whole app.
     //
-    // The WAV parser is 100% JavaScript, so it can never crash the process.
-    // For MP3 / AAC / AIFF and other compressed formats it returns null and the
+    // Both parsers are 100% JavaScript, so they can never crash the process.
+    // For MP3 / AAC and other compressed formats they return null, and the
     // waveform area will display a placeholder instead.
-    const samples = this.parseWavSamples(arrayBuffer);
+
+    // Try WAV first (most common on Windows / cross-platform)
+    let samples = this.parseWavSamples(arrayBuffer);
     if (samples) {
       console.log('WAV samples extracted, length:', samples.length);
     } else {
-      console.log('Not a WAV file (or unsupported WAV format) — waveform will show a placeholder.');
+      // Try AIFF (common on Mac — Logic Pro, GarageBand, and Pro Tools export AIFF)
+      samples = this.parseAiffSamples(arrayBuffer);
+      if (samples) {
+        console.log('AIFF samples extracted, length:', samples.length);
+      } else {
+        console.log('Not a WAV or AIFF file — waveform will show a placeholder.');
+      }
     }
     return samples;
   }
@@ -181,6 +189,103 @@ export class AudioEngine {
       return mono;
     } catch (e) {
       console.warn('WAV parse error:', e);
+      return null;
+    }
+  }
+
+  /**
+   * Parse an AIFF file's raw PCM samples — pure JavaScript, no native decoding.
+   * Returns a Float32Array of mono samples (values between -1 and +1),
+   * or null if the data is not a supported AIFF file.
+   *
+   * AIFF uses big-endian byte order (opposite of WAV).
+   * Supported: PCM 8-bit, 16-bit, 24-bit, 32-bit uncompressed AIFF.
+   * Not supported: AIFF-C compressed variants (gsm, alaw, ulaw, etc.).
+   *
+   * @param {ArrayBuffer} arrayBuffer
+   * @returns {Float32Array|null}
+   */
+  parseAiffSamples(arrayBuffer) {
+    try {
+      const view = new DataView(arrayBuffer);
+
+      // --- Check the FORM/AIFF header ---
+      const form = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+      const aiff = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+      if (form !== 'FORM' || aiff !== 'AIFF') return null; // Not an AIFF file
+
+      // --- Walk the chunks (AIFF uses big-endian sizes) ---
+      let commOffset = -1;
+      let ssndOffset = -1;
+      let ssndSize   = 0;
+      let offset = 12; // Start after the 12-byte FORM header
+
+      while (offset + 8 <= arrayBuffer.byteLength) {
+        const id   = String.fromCharCode(view.getUint8(offset), view.getUint8(offset+1), view.getUint8(offset+2), view.getUint8(offset+3));
+        const size = view.getUint32(offset + 4, false); // big-endian!
+
+        if (id === 'COMM') {
+          commOffset = offset + 8; // payload starts here
+        } else if (id === 'SSND') {
+          ssndOffset = offset + 8;
+          ssndSize   = size;
+        }
+
+        offset += 8 + size + (size % 2); // chunks padded to even byte boundaries
+        if (commOffset !== -1 && ssndOffset !== -1) break;
+      }
+
+      if (commOffset === -1 || ssndOffset === -1) return null; // Required chunks missing
+
+      // --- Parse the COMM chunk (all big-endian) ---
+      const numChannels = view.getInt16(commOffset,     false); // 2 bytes
+      // numSampleFrames = view.getUint32(commOffset + 2, false); // 4 bytes (not needed)
+      const sampleSize  = view.getInt16(commOffset + 6, false); // 2 bytes = bits per sample
+      // sampleRate is a 10-byte 80-bit IEEE extended float at commOffset + 8 — we skip it
+
+      // Only handle standard integer PCM bit depths
+      if (sampleSize !== 8 && sampleSize !== 16 && sampleSize !== 24 && sampleSize !== 32) return null;
+
+      const bytesPerSample = sampleSize / 8;
+
+      // --- Parse the SSND chunk ---
+      // SSND has an 8-byte header (4-byte offset + 4-byte blockSize) before the sample data
+      const dataOffset   = ssndOffset + 8;
+      const dataSize     = ssndSize   - 8;
+      const totalSamples = Math.floor(dataSize / (bytesPerSample * numChannels));
+
+      // --- Extract samples (mix down to mono, big-endian byte order) ---
+      const mono = new Float32Array(totalSamples);
+
+      for (let i = 0; i < totalSamples; i++) {
+        let sum = 0;
+
+        for (let ch = 0; ch < numChannels; ch++) {
+          const bytePos = dataOffset + (i * numChannels + ch) * bytesPerSample;
+
+          if (sampleSize === 8) {
+            // 8-bit signed PCM (AIFF is signed, unlike WAV's unsigned 8-bit)
+            sum += view.getInt8(bytePos) / 128;
+          } else if (sampleSize === 16) {
+            // 16-bit signed big-endian PCM
+            sum += view.getInt16(bytePos, false) / 32768;
+          } else if (sampleSize === 24) {
+            // 24-bit signed big-endian PCM (read 3 bytes manually)
+            let val = (view.getUint8(bytePos) << 16) | (view.getUint8(bytePos+1) << 8) | view.getUint8(bytePos+2);
+            if (val & 0x800000) val |= 0xFF000000; // sign-extend to 32-bit
+            sum += val / 8388608;
+          } else if (sampleSize === 32) {
+            // 32-bit signed big-endian PCM
+            sum += view.getInt32(bytePos, false) / 2147483648;
+          }
+        }
+
+        mono[i] = sum / numChannels; // Average channels to mono
+      }
+
+      return mono;
+    } catch (e) {
+      console.warn('AIFF parse error:', e);
       return null;
     }
   }

@@ -676,15 +676,18 @@ class App {
       // Wait for layout to complete
       await new Promise(resolve => requestAnimationFrame(resolve));
 
-      // Update waveform renderer (waveformData may be null if we skipped decode)
+      // Update waveform renderer (waveformData may be null for MP3/AAC files)
       if (waveformData) {
         this.waveformRenderer.setAudioData(waveformData, duration);
-        // Also pass samples to the timeline renderer for the in-timeline waveform overlay
-        this.timelineRenderer.setWaveformData(waveformData, duration);
       } else {
-        // Create placeholder waveform (no overlay in this case — no real samples)
+        // Placeholder for the (currently hidden) separate waveform panel
         this.waveformRenderer.setPlaceholderData(duration);
       }
+
+      // Always notify the timeline renderer — even when waveformData is null.
+      // If there are no real samples, TimelineRenderer draws a decorative
+      // placeholder shape automatically so the waveform area is never blank.
+      this.timelineRenderer.setWaveformData(waveformData, duration);
 
       // Update UI
       this.elements.timeTotal.textContent = this.formatTime(duration);
@@ -743,10 +746,8 @@ class App {
               if (audioResult.success) {
                 const waveformData = await this.audioEngine.loadAudio(audioResult.data);
                 this.waveformRenderer.setAudioData(waveformData, this.timeline.audioDuration);
-                // Pass to timeline renderer for waveform overlay
-                if (waveformData) {
-                  this.timelineRenderer.setWaveformData(waveformData, this.timeline.audioDuration);
-                }
+                // Always pass to timeline renderer — handles null by showing placeholder peaks
+                this.timelineRenderer.setWaveformData(waveformData, this.timeline.audioDuration);
                 // Update the audio path to the one that worked
                 this.timeline.audioFile = tryPath;
                 this.fileManager.setAudioFilePath(tryPath);
@@ -1058,10 +1059,8 @@ class App {
     this.elements.progressFill.style.width = `${percent}%`;
     this.elements.progressHandle.style.left = `${percent}%`;
 
-    // Update playhead position
-    const waveformRect = this.elements.waveformCanvas.getBoundingClientRect();
-    const playheadX = this.waveformRenderer.getXFromTime(currentTime);
-    this.elements.playhead.style.left = `${playheadX}px`;
+    // Note: the playhead line is drawn directly on the timeline canvas
+    // by TimelineRenderer.renderPlayhead() — no separate CSS element needed.
   }
 
   /**

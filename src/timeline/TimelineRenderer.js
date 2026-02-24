@@ -819,8 +819,10 @@ export class TimelineRenderer {
 
     this.ctx.closePath();
 
-    // Fill at reduced opacity so the waveform underneath shows through
-    this.ctx.globalAlpha = 0.42;
+    // Fill at reduced opacity so the waveform underneath shows through clearly.
+    // 0.28 is transparent enough to see the waveform bars while still giving
+    // the bubble enough colour to be readable.
+    this.ctx.globalAlpha = 0.28;
     this.ctx.fill();
     this.ctx.globalAlpha = 1.0; // Reset before drawing border and text
 
@@ -1113,47 +1115,98 @@ export class TimelineRenderer {
   }
 
   /**
+   * Generate a fake-looking waveform shape for files where we couldn't
+   * extract real sample data (e.g. MP3, AAC).  Uses overlapping sine waves
+   * at different frequencies to create a natural-looking result.
+   * Results are cached the same way as real peaks.
+   *
+   * @param {number} cssWidth - Canvas width in CSS pixels
+   */
+  _generatePlaceholderPeaks(cssWidth) {
+    const availableWidth = Math.ceil(cssWidth - this.padding.left - this.padding.right);
+    const peaks = new Array(availableWidth);
+
+    for (let i = 0; i < availableWidth; i++) {
+      const t = i / availableWidth;
+
+      // Fade in slightly at the very start and out at the very end
+      const envelope = 0.3 + 0.65 * Math.sin(t * Math.PI);
+
+      // Four sine waves at different speeds create a believable pseudo-random shape
+      const variation = Math.abs(
+        Math.sin(t * 47)  * 0.40 +
+        Math.sin(t * 113) * 0.30 +
+        Math.sin(t * 223) * 0.20 +
+        Math.sin(t * 311) * 0.10
+      );
+
+      peaks[i] = { min: 0, max: Math.min(0.95, envelope * variation) };
+    }
+
+    this._cachedWaveformPeaks = peaks;
+    this._cachedWaveformKey   = cssWidth;
+  }
+
+  /**
    * Draw the audio waveform behind the lowest layer of bubbles.
    * Uses cached peaks (recomputed automatically when zoom changes) so it
    * shows more detail as you zoom in.
+   *
+   * If no real sample data is available (e.g. the file is an MP3 or AAC),
+   * a visually similar placeholder is drawn instead so the area never looks empty.
    */
   renderWaveformOverlay() {
-    if (!this.waveformSamples || !this.waveformDuration) return;
+    // We only need the duration to know where to draw.
+    // waveformSamples may be null — that's OK, we'll use a placeholder.
+    if (!this.waveformDuration) return;
 
     const dpr = window.devicePixelRatio || 1;
     const cssWidth = this.canvas.width / dpr;
 
     // Recompute peaks if the canvas size changed (e.g. after a zoom)
     if (this._cachedWaveformKey !== cssWidth || !this._cachedWaveformPeaks) {
-      this._computeWaveformPeaks();
+      if (this.waveformSamples) {
+        // Real audio data — compute accurate peaks from the actual samples
+        this._computeWaveformPeaks();
+      } else {
+        // No real samples (MP3, AAC, etc.) — generate a decorative placeholder
+        this._generatePlaceholderPeaks(cssWidth);
+      }
     }
 
     const peaks = this._cachedWaveformPeaks;
     if (!peaks || peaks.length === 0) return;
 
     const lineY = this.getTimelineLineY();
-    // Position the waveform in the middle of the level-1 bubble band
-    const centerY = lineY - (this.levelHeight * 0.5) - 10;
-    // Amplitude: fills about 70% of the level-1 bubble height
-    const amplitude = this.levelHeight * 0.35;
 
-    // Current-time pixel position (used to split played vs unplayed colour)
+    // Anchor the waveform to the BOTTOM of the level-1 bubble band.
+    // This is the same baseY used in getBubbleBounds() for level-1 bubbles.
+    const baseY = lineY - 10;
+
+    // The waveform can grow upward by at most one full level height.
+    // We only draw the TOP half (positive peaks) so it reads like a histogram
+    // rising from the bubble's floor — easy to read, not cluttered.
+    const maxHeight = this.levelHeight * 0.92; // leave a little headroom at the top
+
+    // Current-time pixel position — bars to the left are "played" (brighter colour)
     const currentTimePx = this.getXFromTime(this.currentTime) - this.padding.left;
 
     for (let i = 0; i < peaks.length; i++) {
       const peak = peaks[i];
       const isPlayed = i < currentTimePx;
 
-      const minY = centerY + peak.min * amplitude;
-      const maxY = centerY + peak.max * amplitude;
-      const barH = Math.max(1, maxY - minY);
+      // peak.max is the loudest positive sample in this pixel column (0 → 1).
+      // Map it to a pixel height and draw a bar growing UP from the baseline.
+      const barHeight = Math.max(1, peak.max * maxHeight);
+      const barY = baseY - barHeight; // top-left corner of the bar
 
-      // Played portion is brighter; unplayed is dimmer — both semi-transparent
+      // Played portion is bright lavender; unplayed is a softer purple.
+      // Both are semi-transparent so the bubble colour still shows on top.
       this.ctx.fillStyle = isPlayed
-        ? 'rgba(200, 170, 255, 0.70)'   // brighter purple for played
-        : 'rgba(110, 90, 200, 0.38)';   // muted purple for unplayed
+        ? 'rgba(210, 175, 255, 0.90)'   // bright lavender — played
+        : 'rgba(150, 120, 240, 0.55)';  // softer purple — unplayed
 
-      this.ctx.fillRect(this.padding.left + i, minY, 1, barH);
+      this.ctx.fillRect(this.padding.left + i, barY, 1, barHeight);
     }
   }
 
