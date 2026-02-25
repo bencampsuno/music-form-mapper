@@ -476,15 +476,18 @@ export class TimelineRenderer {
    */
   getMarkerAtPosition(x, y) {
     const lineY = this.getTimelineLineY();
+    const maxLevel = this.timeline.getMaxLevel();
+    // Marker dot sits at the same height as the playhead triangle —
+    // above all bubbles, not at a hardcoded 100 px
+    const topY = lineY - this.padding.top - (maxLevel * (this.levelHeight + this.levelGap)) - 10;
     const hitRadius = this.markerRadius + 8;
 
     for (const marker of this.timeline.markers) {
       const markerX = this.getXFromTime(marker.time);
-      const markerY = lineY - 100;  // Marker dot position
-      const distance = Math.sqrt((x - markerX) ** 2 + (y - markerY) ** 2);
+      const distance = Math.sqrt((x - markerX) ** 2 + (y - topY) ** 2);
 
-      // Also check if clicking on the marker line
-      const onLine = Math.abs(x - markerX) < 6 && y >= markerY && y <= lineY;
+      // Also check if clicking anywhere along the vertical dashed line
+      const onLine = Math.abs(x - markerX) < 6 && y >= topY && y <= lineY;
 
       if (distance <= hitRadius || onLine) {
         return marker;
@@ -993,36 +996,61 @@ export class TimelineRenderer {
 
   /**
    * Render markers
+   *
+   * Each marker is drawn as a dashed vertical line that runs from the very TOP
+   * of the canvas (above the highest bubble, same level as the playhead triangle)
+   * down to the timeline baseline.  This way markers are always clearly visible
+   * no matter how many bubble levels are stacked underneath.
+   *
+   * Marker labels are only shown when the mouse hovers over that marker —
+   * this keeps the timeline clean when you have many markers.
    */
   renderMarkers() {
     const lineY = this.getTimelineLineY();
+    const maxLevel = this.timeline.getMaxLevel();
+    // Put the marker dot at the same height as the playhead triangle —
+    // above all bubbles.  Using the exact same formula as renderPlayhead().
+    const topY = lineY - this.padding.top - (maxLevel * (this.levelHeight + this.levelGap)) - 10;
 
     for (const marker of this.timeline.markers) {
       const x = this.getXFromTime(marker.time);
       const isSelected = this.timeline.selectedMarker === marker.id;
+      const isHovered  = this.hoveredMarker === marker.id;
 
-      // Draw marker line
-      this.ctx.strokeStyle = isSelected ? this.colors.markerSelected : this.colors.marker;
+      // Choose colour based on selection/hover state
+      const colour = isSelected ? this.colors.markerSelected : this.colors.marker;
+
+      // --- Dashed vertical line from top down to the timeline baseline ---
+      this.ctx.strokeStyle = colour;
       this.ctx.lineWidth = 2;
       this.ctx.setLineDash([4, 4]);
       this.ctx.beginPath();
-      this.ctx.moveTo(x, lineY - 100);
+      this.ctx.moveTo(x, topY);
       this.ctx.lineTo(x, lineY);
       this.ctx.stroke();
-      this.ctx.setLineDash([]);
+      this.ctx.setLineDash([]);  // always reset dash pattern after use
 
-      // Draw marker dot
+      // --- Small circle (the "dot") at the very top of the line ---
       this.ctx.beginPath();
-      this.ctx.arc(x, lineY - 100, this.markerRadius, 0, Math.PI * 2);
-      this.ctx.fillStyle = isSelected ? this.colors.markerSelected : this.colors.marker;
+      this.ctx.arc(x, topY, this.markerRadius, 0, Math.PI * 2);
+      this.ctx.fillStyle = colour;
       this.ctx.fill();
 
-      // Draw label
-      if (marker.label) {
-        this.ctx.fillStyle = this.colors.marker;
-        this.ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
-        this.ctx.textAlign = 'center';
-        this.ctx.fillText(marker.label, x, lineY - 110);
+      // --- Label — ONLY shown on hover so the timeline stays uncluttered ---
+      // When you mouse over a marker the label pops up just above the dot.
+      if (marker.label && isHovered) {
+        this.ctx.fillStyle   = colour;
+        this.ctx.font        = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+        this.ctx.textAlign   = 'center';
+        this.ctx.textBaseline = 'bottom';
+        // A tiny dark halo makes the text readable over any background
+        this.ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+        this.ctx.shadowBlur  = 3;
+        this.ctx.fillText(marker.label, x, topY - 6);
+        // Always reset shadow so it doesn't bleed into other elements
+        this.ctx.shadowBlur  = 0;
+        this.ctx.shadowColor = 'transparent';
+        this.ctx.textBaseline = 'alphabetic'; // restore default
       }
     }
   }

@@ -1337,11 +1337,22 @@ class App {
 
   /**
    * Show label edit modal
+   *
+   * Works for both bubble labels and marker labels.
+   * Pass isMarker = true when editing a marker — the modal title changes
+   * so you know what you're editing.
    */
   showLabelModal(item, isMarker = false) {
     this.editingItem = item;
     this.editingIsMarker = isMarker;
+
+    // Explicitly clear then set the value.
+    // The double-step (clear → set) forces the browser to treat this as a
+    // fresh value and prevents Chromium's autocomplete from "ghosting" in
+    // a recently-typed bubble label over the top of the empty marker field.
+    this.elements.labelInput.value = '';
     this.elements.labelInput.value = item.label || '';
+
     this.elements.labelModal.style.display = 'flex';
     this.elements.labelInput.focus();
     this.elements.labelInput.select();
@@ -1353,6 +1364,8 @@ class App {
   hideLabelModal() {
     this.elements.labelModal.style.display = 'none';
     this.editingItem = null;
+    // Clear the input so the browser has nothing to "remember" for autocomplete
+    this.elements.labelInput.value = '';
   }
 
   /**

@@ -80,6 +80,19 @@ These are features the user has asked for. They will be coded in a future sessio
 - **Files to touch:** `index.html` (add speed buttons to playback controls), `AudioEngine.js` (set playbackRate on the audio element), `renderer.js` (wire up button clicks), `styles/main.css` (style the speed buttons).
 - **Status:** REQUESTED — not yet coded.
 
+### Fix: Marker behavior — position, label source, hover-only text **PENDING REVIEW**
+- **The problem:** Three issues reported by the user:
+  1. Marker dot and dashed line appeared at a hardcoded `lineY - 100` position, which could land inside bubble arcs rather than above them.
+  2. The marker label text was somehow appearing pre-filled (likely Chromium's autocomplete "ghosting" in a recently-typed bubble label).
+  3. Marker labels were always visible, adding clutter when many markers existed.
+- **What was changed:**
+  - `TimelineRenderer.js` — `renderMarkers()` now computes a dynamic `topY` using the same formula as the playhead: `lineY - padding.top - (maxLevel × (levelHeight + levelGap)) - 10`. The dashed line runs from that point all the way down to the baseline, and the dot sits at `topY`.
+  - `TimelineRenderer.js` — `getMarkerAtPosition()` updated to use the same dynamic `topY` for click/drag detection (was also using the old hardcoded `lineY - 100`).
+  - `TimelineRenderer.js` — marker label now only renders when `this.hoveredMarker === marker.id`, so it only pops up on hover.
+  - `index.html` — added `autocomplete="off"` to `#label-input` to stop Chromium from suggesting previous bubble-label text.
+  - `renderer.js` — `showLabelModal()` now explicitly clears the input (sets to `''`) before setting the new value, as a belt-and-suspenders guard against stale values.
+  - `renderer.js` — `hideLabelModal()` now clears `labelInput.value` on close so nothing lingers in the DOM.
+
 ### Fix: Bubble label text — consistent size, correct hierarchy, above waveform **PENDING REVIEW**
 - **The problem (original):** Labels were getting smaller and jumping upward in narrow bubbles due to font shrinking and curve-relative positioning.
 - **The problem (second pass):** After fixing size/position, all labels appeared on the same horizontal line — outer (level-2+) bubbles looked the same as inner (level-1) bubbles. Also, waveform was drawn behind bubble fills so it disappeared under multiple stacked layers.
@@ -88,6 +101,12 @@ These are features the user has asked for. They will be coded in a future sessio
   2. **Pass 2** `renderWaveformOverlay()` — waveform is now drawn ON TOP of fills, visible through all levels
   3. **Pass 3** `renderBubbleLabels()` — text drawn on top of waveform; each label anchored 12 px below ITS OWN bubble's top edge, so level-2 text is higher up and level-1 text is lower, giving correct visual hierarchy
   - Waveform max bar height reduced to 65% of level height so level-1 text (near bubble top) doesn't overlap with tallest bars
+
+### Feature: Recent projects list in File menu
+- **What it does:** Below the "Open Project" menu item, show a "Recent Projects" submenu listing the last several `.atl` files you've opened. Clicking one opens that file directly without going through the file picker.
+- **Why it's useful:** Quick access to work you've been doing without hunting for the file each time.
+- **Files to touch:** `main.js` (store recent paths in Electron's `app.getPath('userData')` or via a small JSON preferences file; build the submenu dynamically using `Menu.buildFromTemplate`), `preload.js` (expose an IPC call so the renderer can be notified when a recent file is chosen), `renderer.js` (handle the IPC event to open the timeline file).
+- **Status:** REQUESTED — not yet coded.
 
 ### Feature: Hashtag and [[bracket]] annotation search with visual highlighting
 - **What it does:**
